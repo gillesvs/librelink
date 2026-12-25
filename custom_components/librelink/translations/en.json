@@ -4,9 +4,17 @@
     "step": {
       "user": {
         "title": "Enter your mail and password",
-        "description": "Documentation: https://github.com/gillesvs/librelink",
+        "description": "Documentation: {documentation_url}",
         "data": {
           "username": "Mail",
+          "password": "Password",
+          "Country": "Select your region",
+          "unit_of_measurement": "Unit for glucose measurement"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnect LibreLink",
+        "data": {
           "password": "Password"
         }
       }
@@ -14,10 +22,13 @@
     "error": {
       "auth": "Username/Password is wrong.",
       "connection": "Unable to connect to the server.",
-      "unknown": "Unknown error occurred."
+      "unknown": "Unknown error occurred.",
+      "account_action": "Complete the requested account step in the LibreLinkUp app, then try again."
     },
     "abort": {
-      "already_configured": "Device is already configured"
+      "already_configured": "Device is already configured",
+      "reauth_successful": "Reconnected to LibreLinkUp.",
+      "reauth_entry_missing": "This LibreLink entry was removed."
     }
   }
 }

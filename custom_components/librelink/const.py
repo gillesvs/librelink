@@ -6,7 +6,7 @@ LOGGER: Logger = getLogger(__package__)
 
 NAME = "LibreLink"
 DOMAIN = "librelink"
-VERSION = "1.2.3"
+VERSION = "1.2.4"
 ATTRIBUTION = "Data provided by https://libreview.com"
 LOGIN_URL = "/llu/auth/login"
 CONNECTION_URL = "/llu/connections"
@@ -38,8 +38,22 @@ BASE_URL_LIST = {
     "United States": "https://api-us.libreview.io",
 }
 PRODUCT = "llu.android"
-VERSION_APP = "4.7"
-APPLICATION = "application/json"
+VERSION_APP = "4.17.0"
+REGIONAL_API_URLS = {
+    "ae": BASE_URL_LIST["Arab Emirates"],
+    "ap": BASE_URL_LIST["Asia Pacific"],
+    "au": BASE_URL_LIST["Australia"],
+    "ca": BASE_URL_LIST["Canada"],
+    "de": BASE_URL_LIST["Germany"],
+    "eu": BASE_URL_LIST["Europe"],
+    "eu2": "https://api-eu2.libreview.io",
+    "fr": BASE_URL_LIST["France"],
+    "jp": BASE_URL_LIST["Japan"],
+    "la": "https://api-la.libreview.io",
+    "ru": BASE_URL_LIST["Russia"],
+    "us": BASE_URL_LIST["United States"],
+}
+DOCUMENTATION_URL = "https://github.com/gillesvs/librelink"
 GLUCOSE_VALUE_ICON = "mdi:diabetes"
 GLUCOSE_TREND_ICON = [
     "mdi:arrow-down-bold-box",

@@ -1,4 +1,4 @@
-[![Maintenance](https://img.shields.io/badge/Maintained%3F-no-red.svg)](https://GitHub.com/Naereen/StrapDown.js/graphs/commit-activity)
+[![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://github.com/gillesvs/librelink/commits/main)
 [![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
 [![Validate with Hassfest](https://github.com/gillesvs/librelink/actions/workflows/hassfest.yaml/badge.svg)](https://github.com/gillesvs/librelink/actions/workflows/hassfest.yaml)
 [![Validate with HACS](https://github.com/gillesvs/librelink/actions/workflows/validate.yaml/badge.svg)](https://github.com/gillesvs/librelink/actions/workflows/validate.yaml)
@@ -44,7 +44,7 @@ You need a librelinkUp account to use this integration
 User must have accepted Abbott user agreement in the librelinkUp app for the integration to work.
 
 - Use username (mail) and password of the librelinkUp account.
-- A token will be retreived for the duration of the HA session.
+- Home Assistant renews the LibreLinkUp session when needed. If prompted to reconnect, enter your current LibreLinkUp password in **Settings → Devices & services**.
 
 
 ## Contributions are welcome!
