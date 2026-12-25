@@ -1,26 +1,18 @@
-"""Sensor platform for LibreLink."""
+"""Common patient entity for LibreLink."""
+
 from __future__ import annotations
 
+from typing import Any
+
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import ATTRIBUTION, DOMAIN, NAME, VERSION
 from .coordinator import LibreLinkDataUpdateCoordinator
 
-from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .coordinator import LibreLinkDataUpdateCoordinator
-
-import logging
-
-# enable logging
-_LOGGER = logging.getLogger(__name__)
-
-
-# This class is called when a device is created.
-# A device is created for each patient to regroup patient entities
-
-class LibreLinkDevice(CoordinatorEntity):
-    """LibreLinkEntity class."""
+class LibreLinkDevice(CoordinatorEntity[LibreLinkDataUpdateCoordinator]):
+    """Attach an entity to one patient, independent of the API response order."""
 
     _attr_has_entity_name = True
     _attr_attribution = ATTRIBUTION
@@ -28,24 +20,39 @@ class LibreLinkDevice(CoordinatorEntity):
     def __init__(
         self,
         coordinator: LibreLinkDataUpdateCoordinator,
-        index: int,
+        patient_id: str,
+        key: str,
+        name: str,
     ) -> None:
-        """Initialize."""
-        super().__init__(coordinator, context=index)
-
-        # Creating unique IDs using for the device based on the Librelink patient Id.
-        # self.patient = self.coordinator.data[index]["firstName"] + " " + self.coordinator.data[index]["lastName"]
-        # self.patientId = self.coordinator.data[index]["patientId"]
-        self._attr_unique_id = self.coordinator.data[index]["patientId"]
-
-        _LOGGER.debug(
-            "entity unique id is %s",
-            self._attr_unique_id,
+        """Initialize the entity with its existing registry identifiers."""
+        super().__init__(coordinator, context=patient_id)
+        self.patient_id = patient_id
+        self.key = key
+        self._attr_unique_id = f"{patient_id}_{key}"
+        self._attr_name = name
+        patient = coordinator.data[patient_id]
+        patient_name = (
+            f"{patient.get('firstName') or ''} {patient.get('lastName') or ''}"
         )
         self._attr_device_info = DeviceInfo(
-            identifiers={(DOMAIN, self.coordinator.data[index]["patientId"])},
-            name=self.coordinator.data[index]["firstName"] + " " + self.coordinator.data[index]["lastName"],
+            identifiers={(DOMAIN, patient_id)},
+            name=patient_name.strip() or NAME,
             model=VERSION,
             manufacturer=NAME,
         )
 
+    @property
+    def available(self) -> bool:
+        """Mark this entity unavailable when its patient is missing."""
+        return super().available and self.patient_id in self.coordinator.data
+
+    @property
+    def patient(self) -> dict[str, Any]:
+        """Return the patient's current API data."""
+        return self.coordinator.data.get(self.patient_id, {})
+
+    @property
+    def measurement(self) -> dict[str, Any]:
+        """Return the latest reading when the API provides one."""
+        measurement = self.patient.get("glucoseMeasurement")
+        return measurement if isinstance(measurement, dict) else {}

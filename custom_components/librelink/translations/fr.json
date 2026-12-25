@@ -2,18 +2,31 @@
   "config": {
     "step": {
       "user": {
-        "title": "Enter your mail and password",
-        "description": "Documentation: https://github.com/gillesvs/librelink",
+        "title": "Saisissez votre adresse e-mail et votre mot de passe",
+        "description": "Documentation : {documentation_url}",
         "data": {
           "username": "Mail utilisateur",
+          "password": "Mot de passe",
+          "Country": "Région",
+          "unit_of_measurement": "Unité de glycémie"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Reconnecter LibreLink",
+        "data": {
           "password": "Mot de passe"
         }
       }
     },
     "error": {
-      "auth": "Username/Password is wrong.",
-      "connection": "Unable to connect to the server.",
-      "unknown": "Unknown error occurred."
+      "auth": "Identifiant ou mot de passe incorrect.",
+      "connection": "Impossible de joindre LibreLinkUp.",
+      "unknown": "Réponse inattendue de LibreLinkUp.",
+      "account_action": "Terminez la procédure demandée dans l’application LibreLinkUp, puis réessayez."
+    },
+    "abort": {
+      "reauth_successful": "Connexion à LibreLinkUp rétablie.",
+      "reauth_entry_missing": "Cette intégration LibreLink a été supprimée."
     }
   }
 }

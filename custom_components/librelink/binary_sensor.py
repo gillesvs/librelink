@@ -1,8 +1,6 @@
-"""Binary sensor platform for librelink."""
+"""Binary sensor platform for LibreLink."""
 
 from __future__ import annotations
-
-import logging
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
 from homeassistant.config_entries import ConfigEntry
@@ -10,77 +8,28 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
-from .coordinator import LibreLinkDataUpdateCoordinator
 from .device import LibreLinkDevice
-
-_LOGGER = logging.getLogger(__name__)
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
     config_entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
-):
-    """Set up the binary_sensor platform."""
-
+) -> None:
+    """Set up high and low glucose indicators for the account's patients."""
     coordinator = hass.data[DOMAIN][config_entry.entry_id]
-
-    # to manage multiple patients, the API return an array of patients in "data". So we loop in the array
-    # and create as many devices and sensors as we do have patients.
-    sensors = []
-    # Loop through list of patients which are under "Data"
-    for index, _ in enumerate(coordinator.data):
-        sensors.extend(
-            [
-                LibreLinkBinarySensor(
-                    coordinator,
-                    index,
-                    key="isHigh",
-                    name="Is High",
-                ),
-                LibreLinkBinarySensor(
-                    coordinator,
-                    index,
-                    key="isLow",
-                    name="Is Low",
-                ),
-            ]
-        )
-    async_add_entities(sensors)
+    async_add_entities(
+        LibreLinkBinarySensor(coordinator, patient_id, key, name)
+        for patient_id in coordinator.data
+        for key, name in (("isHigh", "Is High"), ("isLow", "Is Low"))
+    )
 
 
 class LibreLinkBinarySensor(LibreLinkDevice, BinarySensorEntity):
-    """librelink binary_sensor class."""
+    """Expose a high or low reading for one patient."""
 
-    def __init__(
-        self,
-        coordinator: LibreLinkDataUpdateCoordinator,
-        index: int,
-        key: str,
-        name: str,
-    ) -> None:
-        """Initialize the device class."""
-        super().__init__(coordinator, index)
-
-        self.key = key
-        self.patients = (
-            coordinator.data[index]["firstName"]
-            + " "
-            + coordinator.data[index]["lastName"]
-        )
-        self.patientId = self.coordinator.data[index]["patientId"]
-        self.index = index
-        self._attr_name = name
-        self.coordinator = coordinator
-
-    # define unique_id based on patient id and sensor key
     @property
-    def unique_id(self) -> str:
-        """Return a unique id for the sensor."""
-        return f"{self.coordinator.data[self.index]['patientId']}_{self.key}"
-
-    # define state based on the entity_description key
-    @property
-    def is_on(self) -> bool:
-        """Return true if the binary_sensor is on."""
-        return self.coordinator.data[self.index]["glucoseMeasurement"][self.key]
+    def is_on(self) -> bool | None:
+        """Return the reading's flag, if LibreLinkUp provides it."""
+        value = self.measurement.get(self.key)
+        return value if isinstance(value, bool) else None
