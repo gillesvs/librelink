@@ -2,134 +2,144 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import datetime
 
-from homeassistant.components.sensor import SensorEntity
-from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_UNIT_OF_MEASUREMENT
-from homeassistant.core import HomeAssistant
+from homeassistant.components.sensor import (
+    SensorDeviceClass,
+    SensorEntity,
+    SensorStateClass,
+)
+from homeassistant.const import CONF_UNIT_OF_MEASUREMENT, UnitOfTime
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.entity import EntityCategory
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.util import dt as dt_util
+from homeassistant.util.unit_conversion import BloodGlucoseConcentrationConverter
 
 from .const import (
+    CONF_MAX_READING_AGE,
+    DEFAULT_MAX_READING_AGE,
     DOMAIN,
     GLUCOSE_TREND_ICON,
     GLUCOSE_TREND_MESSAGE,
     GLUCOSE_VALUE_ICON,
     MG_DL,
-    MMOL_DL_TO_MG_DL,
     MMOL_L,
 )
+from .coordinator import LibreLinkConfigEntry, LibreLinkDataUpdateCoordinator
 from .device import LibreLinkDevice
-
-API_TIMESTAMP_FORMAT = "%m/%d/%Y %I:%M:%S %p"
 
 
 async def async_setup_entry(
     hass: HomeAssistant,
-    config_entry: ConfigEntry,
+    config_entry: LibreLinkConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up glucose sensors for the account's patients."""
-    coordinator = hass.data[DOMAIN][config_entry.entry_id]
+    """Create glucose sensors for the account's existing and future patients."""
+    coordinator = config_entry.runtime_data
     glucose_unit = config_entry.data.get(CONF_UNIT_OF_MEASUREMENT, MG_DL)
-    async_add_entities(
-        LibreLinkSensor(coordinator, patient_id, key, name, unit)
-        for patient_id in coordinator.data
-        for key, name, unit in (
-            ("value", "Glucose Measurement", glucose_unit),
-            ("trend", "Trend", None),
-            ("sensor", "Active Sensor", "days"),
-            ("delay", "Minutes since update", "min"),
+    max_age = config_entry.data.get(CONF_MAX_READING_AGE, DEFAULT_MAX_READING_AGE)
+
+    @callback
+    def add_patients(patient_ids: list[str]) -> None:
+        async_add_entities(
+            [
+                LibreLinkSensor(coordinator, patient_id, key, name, unit, max_age)
+                for patient_id in patient_ids
+                for key, name, unit in (
+                    ("value", "Glucose Measurement", glucose_unit),
+                    ("trend", "Trend", None),
+                    ("sensor", "Active Sensor", "days"),
+                    ("delay", "Minutes since update", UnitOfTime.MINUTES),
+                    ("last_measurement", None, None),
+                )
+            ]
         )
-    )
+
+    hass.data[DOMAIN].async_add_platform(config_entry.entry_id, add_patients)
 
 
 class LibreLinkSensor(LibreLinkDevice, SensorEntity):
     """Expose a measurement or sensor status for one patient."""
 
-    def __init__(self, coordinator, patient_id, key, name, unit) -> None:
-        """Initialize the sensor."""
-        super().__init__(coordinator, patient_id, key, name)
+    def __init__(
+        self,
+        coordinator: LibreLinkDataUpdateCoordinator,
+        patient_id: str,
+        key: str,
+        name: str | None,
+        unit: str | None,
+        max_age: int,
+    ) -> None:
+        super().__init__(coordinator, patient_id, key, name, max_age)
         self._attr_native_unit_of_measurement = unit
+        if key == "value":
+            self._attr_device_class = SensorDeviceClass.BLOOD_GLUCOSE_CONCENTRATION
+            self._attr_state_class = SensorStateClass.MEASUREMENT
+            self._attr_suggested_unit_of_measurement = unit
+        elif key == "last_measurement":
+            self._attr_translation_key = "last_measurement"
+            self._attr_device_class = SensorDeviceClass.TIMESTAMP
+            self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
     @property
-    def native_value(self) -> int | float | str | None:
+    def available(self) -> bool:
+        """Keep age and last reading visible while a sample is stale."""
+        if self.key in ("value", "trend"):
+            return super().available and self.has_fresh_measurement
+        return super().available
+
+    @property
+    def native_value(self) -> int | float | str | datetime | None:
         """Return the latest measurement or sensor status."""
         if self.key == "sensor":
-            if activation := self._sensor_activation:
-                return (dt_util.utcnow() - activation).days
-        elif self.key == "value":
-            value = self.measurement.get("ValueInMgPerDl")
-            if type(value) in (int, float):
+            if (patient := self.patient) and (activation := patient.sensor_activation):
+                return max(0, (dt_util.utcnow() - activation).days)
+        elif self.key == "delay":
+            if (age := self.measurement_age) is not None:
+                return int(age.total_seconds() // 60)
+        elif (measurement := self.measurement) is not None:
+            if self.key == "last_measurement":
+                return (
+                    measurement.timestamp if self.measurement_age is not None else None
+                )
+            if self.key == "value" and (value := measurement.glucose) is not None:
                 if self.native_unit_of_measurement == MMOL_L:
-                    return round(value / MMOL_DL_TO_MG_DL, 1)
+                    return round(
+                        BloodGlucoseConcentrationConverter.convert(
+                            value, MG_DL, MMOL_L
+                        ),
+                        1,
+                    )
                 return int(value)
-        elif self.key == "trend":
-            if trend := self._trend:
+            if self.key == "trend" and (trend := measurement.trend) is not None:
                 return GLUCOSE_TREND_MESSAGE[trend - 1]
-        elif self.key == "delay" and (timestamp := self._measurement_time):
-            return int((dt_util.utcnow() - timestamp).total_seconds() / 60)
-        return None
-
-    @property
-    def _trend(self) -> int | None:
-        """Return a known trend code."""
-        trend = self.measurement.get("TrendArrow")
-        if type(trend) is int and 1 <= trend <= len(GLUCOSE_TREND_MESSAGE):
-            return trend
-        return None
-
-    @property
-    def _measurement_time(self) -> datetime | None:
-        """Prefer the UTC factory timestamp and support the older local timestamp."""
-        measurement = self.measurement
-        for field in ("FactoryTimestamp", "Timestamp"):
-            value = measurement.get(field)
-            if isinstance(value, str):
-                try:
-                    timestamp = datetime.strptime(value, API_TIMESTAMP_FORMAT)
-                    if field == "FactoryTimestamp":
-                        return timestamp.replace(tzinfo=UTC)
-                    return dt_util.as_utc(timestamp)
-                except ValueError:
-                    continue
-        return None
-
-    @property
-    def _sensor_activation(self) -> datetime | None:
-        """Return the sensor activation time when available."""
-        sensor = self.patient.get("sensor")
-        if isinstance(sensor, dict) and type(timestamp := sensor.get("a")) in (
-            int,
-            float,
-        ):
-            try:
-                return datetime.fromtimestamp(timestamp, tz=UTC)
-            except (ValueError, OverflowError, OSError):
-                pass
         return None
 
     @property
     def icon(self) -> str:
         """Show the trend icon for measurements with a known trend."""
-        if self.key in ("value", "trend") and (trend := self._trend):
+        if (
+            self.key in ("value", "trend")
+            and self.has_fresh_measurement
+            and (measurement := self.measurement)
+            and (trend := measurement.trend) is not None
+        ):
             return GLUCOSE_TREND_ICON[trend - 1]
         return GLUCOSE_VALUE_ICON
 
     @property
     def extra_state_attributes(self) -> dict | None:
-        """Describe the active sensor."""
-        if self.key != "sensor" or not (activation := self._sensor_activation):
+        """Describe the active sensor using the existing attribute names."""
+        if (
+            self.key != "sensor"
+            or (patient := self.patient) is None
+            or (activation := patient.sensor_activation) is None
+        ):
             return None
-        patient = self.patient
-        sensor = patient["sensor"]
         return {
-            "Serial number": f"{sensor.get('pt', '')} {sensor.get('sn', '')}".strip(),
+            "Serial number": patient.sensor_serial,
             "Activation date": dt_util.as_local(activation),
             "patientId": self.patient_id,
-            "Patient": (
-                f"{(patient.get('lastName') or '').upper()} "
-                f"{patient.get('firstName') or ''}"
-            ).strip(),
+            "Patient": patient.name,
         }

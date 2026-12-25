@@ -7,6 +7,9 @@ on:
     - cron: "0 0 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -16,12 +19,27 @@ jobs:
 
   test:
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        home-assistant: ["2026.6.0", "latest"]
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
-      - name: Install Home Assistant
-        run: python -m pip install homeassistant==2026.12.3
+      - name: Install test dependencies
+        env:
+          HA_VERSION: ${{ matrix.home-assistant }}
+        run: |
+          if [ "$HA_VERSION" = latest ]; then
+            python -m pip install -r requirements.txt
+          else
+            python -m pip install -r requirements.txt "homeassistant==$HA_VERSION"
+          fi
+      - name: Lint integration and tests
+        run: |
+          ruff check custom_components tests
+          ruff format --check custom_components tests
       - name: Test LibreLink
         run: python -m unittest discover -s tests -v

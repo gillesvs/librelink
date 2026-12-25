@@ -15,7 +15,7 @@ Pull requests are the best way to propose changes to the codebase.
 
 1. Fork the repo and create your branch from `main`.
 2. If you've changed something, update the documentation.
-3. Make sure your code lints (using `scripts/lint`).
+3. Run Ruff and the regression tests below.
 4. Test you contribution.
 5. Issue that pull request!
 
@@ -42,19 +42,18 @@ Report a bug by [opening a new issue](../../issues/new/choose); it's that easy!
 
 People *love* thorough bug reports. I'm not even kidding.
 
-## Use a Consistent Coding Style
+## Development checks
 
-Use [black](https://github.com/ambv/black) to make sure the code follows the style.
+With Python 3.14, install the development dependencies and run the checks.
 
-## Test your code modification
+```sh
+python -m pip install -r requirements.txt
+ruff check custom_components tests
+ruff format --check custom_components tests
+python -m unittest discover -s tests -v
+```
 
-This custom component is based on [integration_blueprint template](https://github.com/ludeeus/integration_blueprint).
-
-It comes with development environment in a container, easy to launch
-if you use Visual Studio Code. With this container you will have a stand alone
-Home Assistant instance running and already configured with the included
-[`configuration.yaml`](./config/configuration.yaml)
-file.
+The tests use a local LibreLinkUp server with synthetic data. GitHub Actions also checks the minimum and latest stable Home Assistant versions, Hassfest, and HACS.
 
 ## License
 

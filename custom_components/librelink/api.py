@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from hashlib import sha256
+from time import monotonic
 from typing import Any
 
 import aiohttp
@@ -11,11 +14,16 @@ import aiohttp
 from .const import (
     API_TIME_OUT_SECONDS,
     CONNECTION_URL,
+    LOGGER,
     LOGIN_URL,
     PRODUCT,
     REGIONAL_API_URLS,
     VERSION_APP,
 )
+from .models import Patient
+
+_INITIAL_BACKOFF = 60
+_MAX_BACKOFF = 900
 
 
 class LibreLinkApiError(Exception):
@@ -25,9 +33,17 @@ class LibreLinkApiError(Exception):
 class LibreLinkApiCommunicationError(LibreLinkApiError):
     """Indicate a temporary communication problem."""
 
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
 
 class LibreLinkApiAuthenticationError(LibreLinkApiError):
-    """Indicate that LibreLinkUp rejected authentication."""
+    """Indicate an invalid password or an expired ticket."""
+
+
+class LibreLinkApiAccessError(LibreLinkApiError):
+    """Indicate denied access with no evidence of incorrect credentials."""
 
 
 class LibreLinkApiAccountActionError(LibreLinkApiAuthenticationError):
@@ -48,47 +64,90 @@ class LibreLinkApiClient:
         self._credentials = {"email": username, "password": password}
         self._base_url = base_url
         self._session = session
-        self._auth_headers: dict[str, str] = {}
+        self._ticket: str | None = None
+        self.account_id: str | None = None
+        self._backoff = 0
+        self._retry_at = 0.0
+        self._lock = asyncio.Lock()
 
-    async def async_get_data(self) -> dict[str, dict[str, Any]]:
-        """Fetch patients by ID, reauthenticating once if a cached ticket expires."""
-        if not self._auth_headers:
-            await self._async_login()
-            response = await self._async_get_connections()
-        else:
-            try:
-                response = await self._async_get_connections()
-            except LibreLinkApiAuthenticationError:
-                self._auth_headers.clear()
+    async def async_get_data(self) -> dict[str, Patient]:
+        """Fetch current patients, renewing an expired ticket at most once."""
+        async with self._lock:
+            if (remaining := self._retry_at - monotonic()) > 0:
+                raise LibreLinkApiCommunicationError(
+                    "Waiting to retry LibreLinkUp", remaining
+                )
+
+            if self._ticket is None:
                 await self._async_login()
-                response = await self._async_get_connections()
+                response = await self._async_get_fresh_connections()
+            else:
+                try:
+                    response = await self._async_get_fresh_connections()
+                except (LibreLinkApiAuthenticationError, LibreLinkApiAccessError):
+                    self._ticket = None
+                    await self._async_login()
+                    response = await self._async_get_connections()
 
-        connections = response.get("data")
-        if response["status"] != 0 or not isinstance(connections, list):
-            raise LibreLinkApiError(
-                f"Unexpected connections response (status {response['status']})"
-            )
+            self._backoff = 0
+            self._retry_at = 0
+            connections = response.get("data")
+            if response["status"] != 0 or not isinstance(connections, list):
+                raise LibreLinkApiError(
+                    f"Unexpected connections response (status {response['status']})"
+                )
 
-        patients = {}
-        for connection in connections:
-            if not isinstance(connection, dict) or not _is_nonempty_string(
-                patient_id := connection.get("patientId")
+            patients = {}
+            duplicates = set()
+            invalid = 0
+            for connection in connections:
+                if not isinstance(connection, dict) or not _is_nonempty_string(
+                    patient_id := connection.get("patientId")
+                ):
+                    invalid += 1
+                    continue
+                if patient_id in patients:
+                    duplicates.add(patient_id)
+                patients[patient_id] = Patient.from_connection(connection)
+            for patient_id in duplicates:
+                del patients[patient_id]
+            if invalid or duplicates:
+                LOGGER.debug(
+                    "Ignored %s LibreLinkUp connections without an ID and %s duplicated IDs",
+                    invalid,
+                    len(duplicates),
+                )
+            if connections and not patients:
+                raise LibreLinkApiError(
+                    "LibreLinkUp returned no identifiable connections"
+                )
+
+            ticket = response.get("ticket")
+            if isinstance(ticket, dict) and _is_nonempty_string(
+                token := ticket.get("token")
             ):
-                raise LibreLinkApiError("Connection has no patient ID")
-            patients[patient_id] = connection
+                self._ticket = token
+            return patients
 
-        ticket = response.get("ticket")
-        if isinstance(ticket, dict) and _is_nonempty_string(
-            token := ticket.get("token")
-        ):
-            self._auth_headers["Authorization"] = f"Bearer {token}"
-
-        return patients
+    async def _async_get_fresh_connections(self) -> dict[str, Any]:
+        """Classify a rejected freshly issued ticket as an access problem."""
+        try:
+            return await self._async_get_connections()
+        except LibreLinkApiAuthenticationError as err:
+            raise LibreLinkApiAccessError(
+                "LibreLinkUp denied access after login"
+            ) from err
 
     async def _async_get_connections(self) -> dict[str, Any]:
         """Get the account's shared connections."""
         response = await self._async_request(
-            "GET", self._base_url, CONNECTION_URL, headers=self._auth_headers
+            "GET",
+            self._base_url,
+            CONNECTION_URL,
+            headers={
+                "Authorization": f"Bearer {self._ticket}",
+                "Account-Id": self.account_id,
+            },
         )
         if response["status"] == 2:
             raise LibreLinkApiAuthenticationError("LibreLinkUp rejected the session")
@@ -144,10 +203,8 @@ class LibreLinkApiClient:
                 )
 
             self._base_url = base_url
-            self._auth_headers = {
-                "Authorization": f"Bearer {token}",
-                "Account-Id": sha256(account_id.encode()).hexdigest(),
-            }
+            self._ticket = token
+            self.account_id = sha256(account_id.encode()).hexdigest()
             return
 
         raise LibreLinkApiError("LibreLinkUp login region redirect loop")
@@ -161,7 +218,7 @@ class LibreLinkApiClient:
         data: dict[str, str] | None = None,
         headers: dict[str, str] | None = None,
     ) -> dict[str, Any]:
-        """Read a LibreLinkUp response without forwarding credentials via HTTP redirects."""
+        """Read a response without sending credentials through HTTP redirects."""
         request_headers = {
             "product": PRODUCT,
             "version": VERSION_APP,
@@ -177,15 +234,20 @@ class LibreLinkApiClient:
                     json=data,
                     allow_redirects=False,
                 ) as response:
-                    if response.status in (401, 403):
+                    if response.status == 401:
                         raise LibreLinkApiAuthenticationError(
                             "LibreLinkUp rejected authentication"
                         )
-                    if 300 <= response.status < 400:
-                        raise LibreLinkApiError("Unexpected LibreLinkUp HTTP redirect")
-                    if not response.ok:
-                        raise LibreLinkApiCommunicationError(
-                            f"LibreLinkUp returned HTTP {response.status}"
+                    if response.status == 403:
+                        raise LibreLinkApiAccessError("LibreLinkUp denied access")
+                    if response.status in (408, 429) or response.status >= 500:
+                        raise self._defer(
+                            f"LibreLinkUp returned HTTP {response.status}",
+                            _retry_seconds(response.headers.get("Retry-After")),
+                        )
+                    if not response.ok or response.status >= 300:
+                        raise LibreLinkApiError(
+                            f"Unexpected LibreLinkUp HTTP {response.status}"
                         )
                     payload = await response.json()
         except (
@@ -193,7 +255,7 @@ class LibreLinkApiClient:
             aiohttp.ClientPayloadError,
             TimeoutError,
         ):
-            raise LibreLinkApiCommunicationError("Cannot reach LibreLinkUp") from None
+            raise self._defer("Cannot reach LibreLinkUp") from None
         except (aiohttp.ContentTypeError, ValueError):
             raise LibreLinkApiError("Invalid LibreLinkUp JSON response") from None
 
@@ -201,7 +263,33 @@ class LibreLinkApiClient:
             raise LibreLinkApiError("LibreLinkUp response has no valid status")
         return payload
 
+    def _defer(
+        self, message: str, retry_after: float | None = None
+    ) -> LibreLinkApiCommunicationError:
+        """Defer temporary errors without making Home Assistant wait in the poll."""
+        self._backoff = min(max(_INITIAL_BACKOFF, self._backoff * 2), _MAX_BACKOFF)
+        delay = max(self._backoff, retry_after or 0)
+        self._retry_at = monotonic() + delay
+        return LibreLinkApiCommunicationError(message, delay)
+
 
 def _is_nonempty_string(value: Any) -> bool:
     """Check fields used as identifiers or credentials."""
-    return isinstance(value, str) and bool(value)
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _retry_seconds(value: str | None) -> float | None:
+    """Read either standard Retry-After format."""
+    if not value:
+        return None
+    try:
+        seconds = int(value)
+        return float(seconds) if 0 <= seconds <= 2**31 - 1 else None
+    except ValueError:
+        try:
+            date = parsedate_to_datetime(value)
+            if date.tzinfo is None:
+                date = date.replace(tzinfo=UTC)
+            return max(0.0, (date - datetime.now(UTC)).total_seconds())
+        except (TypeError, ValueError, OverflowError):
+            return None

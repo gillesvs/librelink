@@ -14,7 +14,7 @@ It helps understanding API endpoints your are using.
 A clear and concise description of what the bug is.
 
 **Log file**
-Activate debug mode in the integration and attached the log file (if version <= 1.2.0, you might want to erase your credentials):
+Include the Home Assistant and LibreLink versions, plus the relevant error lines. Remove email addresses, passwords, tokens, patient names and IDs, sensor serial numbers, and glucose readings from all logs and screenshots.
 
 **Screenshots**
 If applicable, add screenshots to help explain your problem.

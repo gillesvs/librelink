@@ -1,14 +1,16 @@
-"""Config and reauthentication flows for LibreLink."""
+"""Config, reconfiguration, and reauthentication flows for LibreLink."""
 
 from __future__ import annotations
 
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_PASSWORD, CONF_UNIT_OF_MEASUREMENT, CONF_USERNAME
+from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import (
+    LibreLinkApiAccessError,
     LibreLinkApiAccountActionError,
     LibreLinkApiAuthenticationError,
     LibreLinkApiClient,
@@ -17,14 +19,33 @@ from .api import (
 )
 from .const import (
     BASE_URL_LIST,
+    CONF_MAX_READING_AGE,
     COUNTRY,
     COUNTRY_LIST,
+    DEFAULT_MAX_READING_AGE,
     DOCUMENTATION_URL,
     DOMAIN,
     LOGGER,
+    MAX_READING_AGE,
     MG_DL,
+    MIN_READING_AGE,
     MMOL_L,
 )
+
+_PASSWORD_SCHEMA = selector.TextSelector(
+    selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
+)
+_SETTINGS = {
+    vol.Required(COUNTRY, default="Global"): selector.SelectSelector(
+        selector.SelectSelectorConfig(options=COUNTRY_LIST, sort=False)
+    ),
+    vol.Required(CONF_UNIT_OF_MEASUREMENT, default=MG_DL): selector.SelectSelector(
+        selector.SelectSelectorConfig(options=[MG_DL, MMOL_L])
+    ),
+    vol.Required(CONF_MAX_READING_AGE, default=DEFAULT_MAX_READING_AGE): vol.All(
+        vol.Coerce(int), vol.Range(min=MIN_READING_AGE, max=MAX_READING_AGE)
+    ),
+}
 
 
 class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
@@ -33,15 +54,22 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     VERSION = 1
 
     async def async_step_user(self, user_input: dict | None = None):
-        """Validate the account and its connections before creating an entry."""
+        """Validate the account before creating an entry."""
         errors = {}
         if user_input is not None:
-            if error := await self._async_validate(user_input):
+            user_input = {
+                **user_input,
+                CONF_USERNAME: user_input[CONF_USERNAME].strip(),
+            }
+            account_id, error = await self._async_validate(user_input)
+            if error:
                 errors["base"] = error
             else:
-                return self.async_create_entry(
-                    title=user_input[CONF_USERNAME], data=user_input
-                )
+                await self.async_set_unique_id(account_id)
+                self._abort_if_unique_id_configured()
+                if self._async_duplicate(account_id, user_input[CONF_USERNAME]):
+                    return self.async_abort(reason="already_configured")
+                return self.async_create_entry(title="LibreLinkUp", data=user_input)
 
         return self.async_show_form(
             step_id="user",
@@ -49,17 +77,8 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 vol.Schema(
                     {
                         vol.Required(CONF_USERNAME): selector.TextSelector(),
-                        vol.Required(CONF_PASSWORD): selector.TextSelector(
-                            selector.TextSelectorConfig(
-                                type=selector.TextSelectorType.PASSWORD
-                            )
-                        ),
-                        vol.Required(COUNTRY, default=COUNTRY_LIST[0]): vol.In(
-                            COUNTRY_LIST
-                        ),
-                        vol.Required(CONF_UNIT_OF_MEASUREMENT, default=MG_DL): vol.In(
-                            [MG_DL, MMOL_L]
-                        ),
+                        vol.Required(CONF_PASSWORD): _PASSWORD_SCHEMA,
+                        **_SETTINGS,
                     }
                 ),
                 {
@@ -69,6 +88,56 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 },
             ),
             description_placeholders={"documentation_url": DOCUMENTATION_URL},
+            errors=errors,
+        )
+
+    async def async_step_reconfigure(self, user_input: dict | None = None):
+        """Change region, units, and freshness without removing the config entry."""
+        entry = self._get_reconfigure_entry()
+        errors = {}
+        if user_input is not None:
+            data = {**entry.data, **user_input}
+            account_id = entry.unique_id
+            if data.get(COUNTRY) != entry.data.get(COUNTRY) or account_id is None:
+                account_id, error = await self._async_validate(data)
+                if error:
+                    errors["base"] = error
+                elif self._async_account_changed(entry, account_id):
+                    errors["base"] = "wrong_account"
+            if not errors:
+                if data[CONF_UNIT_OF_MEASUREMENT] != entry.data.get(
+                    CONF_UNIT_OF_MEASUREMENT, MG_DL
+                ):
+                    registry = er.async_get(self.hass)
+                    for entity in er.async_entries_for_config_entry(
+                        registry, entry.entry_id
+                    ):
+                        if entity.domain == "sensor" and entity.unique_id.endswith(
+                            "_value"
+                        ):
+                            registry.async_update_entity_options(
+                                entity.entity_id,
+                                "sensor",
+                                {
+                                    **entity.options.get("sensor", {}),
+                                    CONF_UNIT_OF_MEASUREMENT: data[
+                                        CONF_UNIT_OF_MEASUREMENT
+                                    ],
+                                },
+                            )
+                return self.async_update_reload_and_abort(
+                    entry, data=data, unique_id=account_id
+                )
+        return self.async_show_form(
+            step_id="reconfigure",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(_SETTINGS),
+                {
+                    key: value
+                    for key, value in (user_input or entry.data).items()
+                    if key != CONF_PASSWORD
+                },
+            ),
             errors=errors,
         )
 
@@ -85,46 +154,63 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         errors = {}
         if user_input is not None:
             data = {**entry.data, CONF_PASSWORD: user_input[CONF_PASSWORD]}
-            if error := await self._async_validate(data):
+            account_id, error = await self._async_validate(data)
+            if error:
                 errors["base"] = error
+            elif self._async_account_changed(entry, account_id):
+                errors["base"] = "wrong_account"
             else:
-                self.hass.config_entries.async_update_entry(entry, data=data)
-                self.hass.async_create_task(
-                    self.hass.config_entries.async_reload(entry.entry_id)
+                return self.async_update_reload_and_abort(
+                    entry, data=data, unique_id=account_id, reason="reauth_successful"
                 )
-                return self.async_abort(reason="reauth_successful")
 
         return self.async_show_form(
             step_id="reauth_confirm",
-            data_schema=vol.Schema(
-                {
-                    vol.Required(CONF_PASSWORD): selector.TextSelector(
-                        selector.TextSelectorConfig(
-                            type=selector.TextSelectorType.PASSWORD
-                        )
-                    )
-                }
-            ),
+            data_schema=vol.Schema({vol.Required(CONF_PASSWORD): _PASSWORD_SCHEMA}),
             errors=errors,
         )
 
-    async def _async_validate(self, data: dict) -> str | None:
-        """Return a translated error key if LibreLinkUp cannot be queried."""
+    def _async_duplicate(self, account_id, username, entry_id=None) -> bool:
+        """Find the account, including legacy entries without a stable ID."""
+        return any(
+            other.entry_id != entry_id
+            and (
+                other.unique_id == account_id
+                or (
+                    other.unique_id is None
+                    and other.data[CONF_USERNAME].strip().casefold()
+                    == username.strip().casefold()
+                )
+            )
+            for other in self.hass.config_entries.async_entries(DOMAIN)
+        )
+
+    def _async_account_changed(self, entry, account_id) -> bool:
+        return (
+            entry.unique_id is not None and entry.unique_id != account_id
+        ) or self._async_duplicate(
+            account_id, entry.data[CONF_USERNAME], entry.entry_id
+        )
+
+    async def _async_validate(self, data: dict) -> tuple[str | None, str | None]:
+        """Get the account ID and validate access to its connections."""
         client = LibreLinkApiClient(
             username=data[CONF_USERNAME],
             password=data[CONF_PASSWORD],
-            base_url=BASE_URL_LIST[data[COUNTRY]],
+            base_url=BASE_URL_LIST[data.get(COUNTRY, "Global")],
             session=async_get_clientsession(self.hass),
         )
         try:
             await client.async_get_data()
         except LibreLinkApiAccountActionError:
-            return "account_action"
+            return None, "account_action"
         except LibreLinkApiAuthenticationError:
-            return "auth"
+            return None, "auth"
+        except LibreLinkApiAccessError:
+            return None, "access"
         except LibreLinkApiCommunicationError:
-            return "connection"
+            return None, "connection"
         except LibreLinkApiError as err:
-            LOGGER.warning("LibreLinkUp validation failed: %s", err)
-            return "unknown"
-        return None
+            LOGGER.debug("LibreLinkUp validation failed: %s", err)
+            return None, "unknown"
+        return client.account_id, None

@@ -6,7 +6,7 @@ LOGGER: Logger = getLogger(__package__)
 
 NAME = "LibreLink"
 DOMAIN = "librelink"
-VERSION = "1.2.4"
+VERSION = "1.3.0"
 ATTRIBUTION = "Data provided by https://libreview.com"
 LOGIN_URL = "/llu/auth/login"
 CONNECTION_URL = "/llu/connections"
@@ -71,6 +71,10 @@ GLUCOSE_TREND_MESSAGE = [
 ]
 MMOL_L = "mmol/L"
 MG_DL = "mg/dL"
-MMOL_DL_TO_MG_DL = 18
 REFRESH_RATE_MIN = 1
 API_TIME_OUT_SECONDS = 20
+
+CONF_MAX_READING_AGE = "max_reading_age"
+DEFAULT_MAX_READING_AGE = 15
+MIN_READING_AGE = 2
+MAX_READING_AGE = 120

@@ -1,5 +1,5 @@
 [![Maintenance](https://img.shields.io/badge/Maintained%3F-yes-green.svg)](https://github.com/gillesvs/librelink/commits/main)
-[![hacs_badge](https://img.shields.io/badge/HACS-Custom-41BDF5.svg)](https://github.com/hacs/integration)
+[![hacs_badge](https://img.shields.io/badge/HACS-Integration-41BDF5.svg)](https://github.com/hacs/integration)
 [![Validate with Hassfest](https://github.com/gillesvs/librelink/actions/workflows/hassfest.yaml/badge.svg)](https://github.com/gillesvs/librelink/actions/workflows/hassfest.yaml)
 [![Validate with HACS](https://github.com/gillesvs/librelink/actions/workflows/validate.yaml/badge.svg)](https://github.com/gillesvs/librelink/actions/workflows/validate.yaml)
 
@@ -16,9 +16,9 @@ Platform | Description
 
 `sensor` | Show info from LibrelinkUp API.
 - Active Sensor (in days) : All information about your sensor. State is number of days since activation.
-- Glucose Measurement (in mg/dL) : Measured value every minute.
+- Glucose Measurement in mg/dL or mmol/L. Home Assistant polls LibreLinkUp every minute when the service is available.
 - Glucose Trend : in plain text + icon.
-- Minutes since update (in min) : self explanatory.
+- Minutes since update and Last measurement show the age and timestamp of the last reading.
 
 `binary_sensor` | to measure high and low.
 - Is High | True of False.
@@ -26,26 +26,29 @@ Platform | Description
 
 ## Illustration with a custom:mini-graph-card
 
-![image](https://github.com/gillesvs/librelink/assets/51242147/bfed1b2b-dbf7-4666-a202-885ff3db67b8)
-
-And the yaml if you like this card:
-https://github.com/gillesvs/librelink/blob/main/custom_components/librelink/mini-graph-glucose.yml
-
+See the [example mini-graph-card configuration](custom_components/librelink/mini-graph-glucose.yml).
 
 ## Installation
 
-1. Add this repository URL as a custom repository in HACS
-2. Restart Home Assistant
-3. In the HA UI go to "Configuration" -> "Integrations" click "+" and search for "Librelink"
+Requires Home Assistant **2026.6.0** or newer.
+
+1. Find **LibreLink** in HACS and download it.
+2. Restart Home Assistant.
+3. In Home Assistant, go to **Settings → Devices & services → Add integration** and search for **LibreLink**.
 
 ## Configuration is done in the UI
 
-You need a librelinkUp account to use this integration
-User must have accepted Abbott user agreement in the librelinkUp app for the integration to work.
+Use a LibreLinkUp account with the patients shared to it. Complete any email verification or agreements in the LibreLinkUp app before adding the integration.
 
 - Use username (mail) and password of the librelinkUp account.
 - Home Assistant renews the LibreLinkUp session when needed. If prompted to reconnect, enter your current LibreLinkUp password in **Settings → Devices & services**.
 
+
+Glucose, trend, and high/low flags become unavailable when the reading exceeds the configured age limit (15 minutes by default). For alerts based on these entities, handle the unavailable state and use the LibreLinkUp app for alerts that need fresh readings.
+
+Use **Reconfigure** on the integration to change the region, glucose unit, or age limit. A new patient appears automatically when LibreLinkUp shares the connection. When multiple configured accounts follow the same patient, the first active account to discover that patient owns its entities. If that entry unloads, another loaded account following the same patient can take over.
+
+The sample dashboard uses a placeholder entity ID. Replace it with your entity and adjust its example thresholds to the chosen unit.
 
 ## Contributions are welcome!
 
