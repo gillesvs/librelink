@@ -1,15 +1,18 @@
 """LibreLink API and config-entry regression tests with a local HTTP server."""
 
+import asyncio
 import unittest
 from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 from unittest.mock import patch
 
 from aiohttp import ClientSession, web
-from aiohttp.test_utils import TestServer
+from aiohttp.test_utils import TestServer, unused_port
 from homeassistant import bootstrap, config_entries, loader
+from homeassistant.components.recorder import get_instance, history
 from homeassistant.const import CONF_PASSWORD, CONF_UNIT_OF_MEASUREMENT, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -17,6 +20,7 @@ from homeassistant.helpers import entity_registry
 from homeassistant.util.dt import utcnow
 
 from custom_components.librelink.api import (
+    LibreLinkApiAccessError,
     LibreLinkApiAccountActionError,
     LibreLinkApiAuthenticationError,
     LibreLinkApiClient,
@@ -25,6 +29,7 @@ from custom_components.librelink.api import (
 )
 from custom_components.librelink.const import (
     BASE_URL_LIST,
+    CONF_MAX_READING_AGE,
     COUNTRY,
     DOMAIN,
     REGIONAL_API_URLS,
@@ -38,6 +43,7 @@ SETUP_DATA = {
     CONF_PASSWORD: PASSWORD,
     COUNTRY: "Global",
     CONF_UNIT_OF_MEASUREMENT: "mmol/L",
+    CONF_MAX_READING_AGE: 15,
 }
 
 
@@ -52,6 +58,9 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
         self.login_status = None
         self.login_response = None
         self.connection_status = 200
+        self.connection_headers = {}
+        self.account_id = ACCOUNT
+        self.username = SETUP_DATA[CONF_USERNAME]
         self.connection_response = None
         self.connections = []
         app = web.Application()
@@ -77,7 +86,7 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             return web.json_response(self.login_response)
         credentials = await request.json()
         if credentials != {
-            "email": SETUP_DATA[CONF_USERNAME],
+            "email": self.username,
             "password": self.password,
         }:
             return web.json_response({"status": 2, "data": None})
@@ -85,20 +94,25 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
         return web.json_response(
             {
                 "status": 0,
-                "data": {"authTicket": {"token": self.token}, "user": {"id": ACCOUNT}},
+                "data": {
+                    "authTicket": {"token": self.token},
+                    "user": {"id": self.account_id},
+                },
             }
         )
 
     async def get_connections(self, request):
         self.headers_seen.append(request.headers["Authorization"])
         self.assertEqual(
-            request.headers["Account-Id"], sha256(ACCOUNT.encode()).hexdigest()
+            request.headers["Account-Id"], sha256(self.account_id.encode()).hexdigest()
         )
         self.assertEqual(await request.read(), b"")
         if request.headers["Authorization"] != f"Bearer {self.token}":
             return web.Response(status=403)
         if self.connection_status != 200:
-            return web.Response(status=self.connection_status)
+            return web.Response(
+                status=self.connection_status, headers=self.connection_headers
+            )
         if self.connection_response is not None:
             return web.json_response(self.connection_response)
         self.token = "rotated-ticket"
@@ -159,16 +173,60 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_temporary_and_malformed_connections(self):
         self.connection_status = 429
-        with self.assertRaisesRegex(LibreLinkApiCommunicationError, "429"):
+        self.connection_headers = {"Retry-After": "600"}
+        with self.assertRaisesRegex(LibreLinkApiCommunicationError, "429") as error:
             await self.client.async_get_data()
-        self.assertEqual(self.login_count, 1)
+        self.assertEqual(error.exception.retry_after, 600)
+        with self.assertRaisesRegex(LibreLinkApiCommunicationError, "Waiting"):
+            await self.client.async_get_data()
+        self.assertEqual(len(self.headers_seen), 1)
+        self.connection_status = 503
+        self.connection_headers = {}
+        with (
+            patch(
+                "custom_components.librelink.api.monotonic",
+                return_value=monotonic() + 601,
+            ),
+            self.assertRaises(LibreLinkApiCommunicationError) as second_error,
+        ):
+            await self.client.async_get_data()
+        self.assertEqual(second_error.exception.retry_after, 120)
         self.connection_status = 200
-        for payload in ({"status": 9}, {"status": 0, "data": [{}]}, {"data": []}):
-            with self.subTest(payload=payload):
-                self.connection_response = payload
-                with self.assertRaises(LibreLinkApiError):
-                    await self.client.async_get_data()
+        with patch(
+            "custom_components.librelink.api.monotonic", return_value=monotonic() + 725
+        ):
+            for payload in ({"status": 9}, {"status": 0, "data": [{}]}, {"data": []}):
+                with self.subTest(payload=payload):
+                    self.connection_response = payload
+                    with self.assertRaises(LibreLinkApiError):
+                        await self.client.async_get_data()
         self.assertEqual(self.login_count, 1)
+
+    async def test_invalid_patient_does_not_affect_others(self):
+        self.connections = [
+            {
+                "patientId": "valid",
+                "lastName": 42,
+                "glucoseMeasurement": {
+                    "ValueInMgPerDl": float("inf"),
+                    "FactoryTimestamp": "2026-02-31T12:00:00Z",
+                },
+            },
+            {},
+            {"patientId": "ambiguous", "glucoseMeasurement": {"ValueInMgPerDl": 50}},
+            {"patientId": "ambiguous", "glucoseMeasurement": {"ValueInMgPerDl": 120}},
+        ]
+        patients = await self.client.async_get_data()
+        self.assertEqual(set(patients), {"valid"})
+        self.assertIsNone(patients["valid"].measurement.glucose)
+        self.assertIsNone(patients["valid"].measurement.timestamp)
+
+    async def test_persistent_denied_access_is_not_wrong_password(self):
+        await self.client.async_get_data()
+        self.connection_status = 403
+        with self.assertRaises(LibreLinkApiAccessError):
+            await self.client.async_get_data()
+        self.assertEqual(self.login_count, 2)
 
     async def test_login_errors(self):
         self.login_status = 401
@@ -182,7 +240,7 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(LibreLinkApiAccountActionError):
             await self.client.async_get_data()
 
-    async def test_real_home_assistant_config_entry(self):
+    async def _open_home_assistant(self, config=None):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         config_dir = Path(temp.name)
@@ -193,7 +251,11 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
         hass = HomeAssistant(str(config_dir))
         self.addAsyncCleanup(hass.async_stop, force=True)
         loader.async_setup(hass)
-        self.assertIs(await bootstrap.async_from_config_dict({}, hass), hass)
+        self.assertIs(await bootstrap.async_from_config_dict(config or {}, hass), hass)
+        return hass
+
+    async def test_real_home_assistant_config_entry(self):
+        hass = await self._open_home_assistant()
         registry = entity_registry.async_get(hass)
         timestamp = (utcnow() - timedelta(minutes=5)).strftime("%m/%d/%Y %I:%M:%S %p")
         first_patient = {
@@ -243,13 +305,15 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(state("sensor", "b_trend").state, "Stable")
             self.assertEqual(state("sensor", "b_delay").state, "5")
             self.assertEqual(state("binary_sensor", "b_isLow").state, "on")
-            self.assertEqual(state("sensor", "a_value").state, "unknown")
+            self.assertEqual(state("sensor", "a_value").state, "unavailable")
 
             self.connections = [{"patientId": "new"}, first_patient]
-            coordinator = hass.data[DOMAIN][entry.entry_id]
+            coordinator = entry.runtime_data
             await coordinator.async_refresh()
             self.assertEqual(state("sensor", "b_value").state, "7.0")
             self.assertEqual(state("binary_sensor", "a_isLow").state, "unavailable")
+            await hass.async_block_till_done()
+            self.assertIsNotNone(state("sensor", "new_value"))
 
             self.connections = [first_patient, no_sensor]
             self.password = "replacement-password"
@@ -267,5 +331,174 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             await hass.async_block_till_done()
             self.assertEqual(entry.data[CONF_PASSWORD], self.password)
             self.assertEqual(state("sensor", "b_value").state, "7.0")
+            loaded_coordinator = entry.runtime_data
             self.assertTrue(await hass.config_entries.async_unload(entry.entry_id))
-            self.assertNotIn(entry.entry_id, hass.data[DOMAIN])
+            self.assertFalse(loaded_coordinator._listeners)
+
+    async def test_empty_account_freshness_and_reconfigure(self):
+        start = utcnow()
+        hass = await self._open_home_assistant(
+            {
+                "recorder": {"commit_interval": 0},
+                "http": {"server_host": "127.0.0.1", "server_port": unused_port()},
+            }
+        )
+        await hass.async_start()
+        registry = entity_registry.async_get(hass)
+
+        def state(platform, unique_id):
+            return hass.states.get(
+                registry.async_get_entity_id(platform, DOMAIN, unique_id)
+            )
+
+        with patch.dict(
+            BASE_URL_LIST, {"Global": self.base_url, "Europe": self.base_url}
+        ):
+            form = await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": config_entries.SOURCE_USER}
+            )
+            result = await hass.config_entries.flow.async_configure(
+                form["flow_id"], SETUP_DATA
+            )
+            entry = result["result"]
+            await hass.async_block_till_done()
+            coordinator = entry.runtime_data
+            self.assertTrue(coordinator._listeners)
+            self.assertIsNotNone(coordinator._unsub_refresh)
+            self.assertFalse(
+                entity_registry.async_entries_for_config_entry(registry, entry.entry_id)
+            )
+
+            now = utcnow().replace(microsecond=0)
+            measurement = {
+                "ValueInMgPerDl": 50,
+                "TrendArrow": 2,
+                "isLow": True,
+                "isHigh": False,
+                "FactoryTimestamp": (now - timedelta(hours=5)).isoformat(),
+            }
+            self.connections = [{"patientId": "new", "glucoseMeasurement": measurement}]
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+            self.assertEqual(state("sensor", "new_value").state, "unavailable")
+            self.assertEqual(state("binary_sensor", "new_isLow").state, "unavailable")
+            self.assertEqual(state("sensor", "new_delay").state, "300")
+            self.assertIsNotNone(state("sensor", "new_last_measurement"))
+            stable_entity_id = state("sensor", "new_value").entity_id
+
+            measurement["FactoryTimestamp"] = (now + timedelta(minutes=5)).isoformat()
+            await coordinator.async_refresh()
+            self.assertEqual(state("sensor", "new_delay").state, "unknown")
+
+            measurement["FactoryTimestamp"] = now.isoformat()
+            await coordinator.async_refresh()
+            self.assertEqual(state("sensor", "new_value").state, "2.8")
+            self.assertEqual(
+                state("sensor", "new_value").attributes["state_class"], "measurement"
+            )
+            self.assertEqual(state("binary_sensor", "new_isLow").state, "on")
+
+            duplicate = await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": config_entries.SOURCE_USER}
+            )
+            result = await hass.config_entries.flow.async_configure(
+                duplicate["flow_id"], SETUP_DATA
+            )
+            self.assertEqual(result["reason"], "already_configured")
+
+            form = await hass.config_entries.flow.async_init(
+                DOMAIN,
+                context={
+                    "source": config_entries.SOURCE_RECONFIGURE,
+                    "entry_id": entry.entry_id,
+                },
+            )
+            result = await hass.config_entries.flow.async_configure(
+                form["flow_id"],
+                {
+                    COUNTRY: "Europe",
+                    CONF_UNIT_OF_MEASUREMENT: "mg/dL",
+                    CONF_MAX_READING_AGE: 10,
+                },
+            )
+            self.assertEqual(result["reason"], "reconfigure_successful")
+            await hass.async_block_till_done()
+            self.assertEqual(state("sensor", "new_value").state, "50")
+            self.assertEqual(state("sensor", "new_value").entity_id, stable_entity_id)
+            self.assertEqual(entry.data[COUNTRY], "Europe")
+            recorder = get_instance(hass)
+            await asyncio.wait_for(recorder.async_block_till_done(), timeout=10)
+            recorded = await recorder.async_add_executor_job(
+                history.get_significant_states,
+                hass,
+                start,
+                utcnow(),
+                [stable_entity_id],
+            )
+            self.assertIn(
+                "2.8", {sample.state for sample in recorded[stable_entity_id]}
+            )
+            self.assertIn("50", {sample.state for sample in recorded[stable_entity_id]})
+
+    async def test_upgrade_and_shared_patient_ownership(self):
+        hass = await self._open_home_assistant()
+        registry = entity_registry.async_get(hass)
+        legacy = config_entries.ConfigEntry(
+            version=1,
+            minor_version=1,
+            domain=DOMAIN,
+            title="Legacy",
+            data={
+                key: value
+                for key, value in SETUP_DATA.items()
+                if key != CONF_MAX_READING_AGE
+            },
+            source=config_entries.SOURCE_USER,
+            options={},
+            unique_id=None,
+            discovery_keys={},
+            subentries_data=[],
+            disabled_by=config_entries.ConfigEntryDisabler.USER,
+        )
+        self.connections = [{"patientId": "shared", "glucoseMeasurement": None}]
+        with patch.dict(BASE_URL_LIST, {"Global": self.base_url}):
+            await hass.config_entries.async_add(legacy)
+            old_entity = registry.async_get_or_create(
+                "sensor",
+                DOMAIN,
+                "shared_value",
+                config_entry=legacy,
+                suggested_object_id="my_glucose",
+            )
+            original_id = old_entity.entity_id
+            await hass.config_entries.async_set_disabled_by(legacy.entry_id, None)
+            await hass.async_block_till_done()
+            self.assertEqual(legacy.unique_id, sha256(ACCOUNT.encode()).hexdigest())
+            self.assertEqual(
+                registry.async_get_entity_id("sensor", DOMAIN, "shared_value"),
+                original_id,
+            )
+            self.assertEqual(
+                registry.async_get(original_id).config_entry_id, legacy.entry_id
+            )
+
+            self.username = "other@example.test"
+            self.account_id = "other-account"
+            other_form = await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": config_entries.SOURCE_USER}
+            )
+            result = await hass.config_entries.flow.async_configure(
+                other_form["flow_id"], {**SETUP_DATA, CONF_USERNAME: self.username}
+            )
+            other = result["result"]
+            await hass.async_block_till_done()
+            self.assertEqual(
+                registry.async_get(original_id).config_entry_id, legacy.entry_id
+            )
+
+            self.assertTrue(await hass.config_entries.async_unload(legacy.entry_id))
+            await hass.async_block_till_done()
+            self.assertEqual(
+                registry.async_get(original_id).config_entry_id, other.entry_id
+            )
+            self.assertIsNotNone(hass.states.get(original_id))

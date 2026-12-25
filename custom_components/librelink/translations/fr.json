@@ -8,7 +8,8 @@
           "username": "Mail utilisateur",
           "password": "Mot de passe",
           "Country": "Région",
-          "unit_of_measurement": "Unité de glycémie"
+          "unit_of_measurement": "Unité de glycémie",
+          "max_reading_age": "Âge maximal d’une mesure (min)"
         }
       },
       "reauth_confirm": {
@@ -16,17 +17,40 @@
         "data": {
           "password": "Mot de passe"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigurer LibreLink",
+        "data": {
+          "Country": "Région",
+          "unit_of_measurement": "Unité de glycémie",
+          "max_reading_age": "Âge maximal d’une mesure (min)"
+        }
       }
     },
     "error": {
       "auth": "Identifiant ou mot de passe incorrect.",
       "connection": "Impossible de joindre LibreLinkUp.",
       "unknown": "Réponse inattendue de LibreLinkUp.",
-      "account_action": "Terminez la procédure demandée dans l’application LibreLinkUp, puis réessayez."
+      "account_action": "Terminez la procédure demandée dans l’application LibreLinkUp, puis réessayez.",
+      "access": "LibreLinkUp refuse l’accès aux mesures de ce compte.",
+      "wrong_account": "Cette connexion correspond à un autre compte LibreLinkUp."
     },
     "abort": {
       "reauth_successful": "Connexion à LibreLinkUp rétablie.",
-      "reauth_entry_missing": "Cette intégration LibreLink a été supprimée."
+      "reauth_entry_missing": "Cette intégration LibreLink a été supprimée.",
+      "already_configured": "Ce compte LibreLinkUp est déjà configuré."
+    }
+  },
+  "exceptions": {
+    "duplicate_account": {
+      "message": "Ce compte LibreLinkUp est déjà configuré."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_measurement": {
+        "name": "Dernière mesure"
+      }
     }
   }
 }

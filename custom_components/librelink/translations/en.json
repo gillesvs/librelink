@@ -9,7 +9,8 @@
           "username": "Mail",
           "password": "Password",
           "Country": "Select your region",
-          "unit_of_measurement": "Unit for glucose measurement"
+          "unit_of_measurement": "Unit for glucose measurement",
+          "max_reading_age": "Maximum reading age (min)"
         }
       },
       "reauth_confirm": {
@@ -17,18 +18,40 @@
         "data": {
           "password": "Password"
         }
+      },
+      "reconfigure": {
+        "title": "Reconfigure LibreLink",
+        "data": {
+          "Country": "Select your region",
+          "unit_of_measurement": "Unit for glucose measurement",
+          "max_reading_age": "Maximum reading age (min)"
+        }
       }
     },
     "error": {
       "auth": "Username/Password is wrong.",
       "connection": "Unable to connect to the server.",
       "unknown": "Unknown error occurred.",
-      "account_action": "Complete the requested account step in the LibreLinkUp app, then try again."
+      "account_action": "Complete the requested account step in the LibreLinkUp app, then try again.",
+      "access": "LibreLinkUp denied access to this account’s readings.",
+      "wrong_account": "This login belongs to a different LibreLinkUp account."
     },
     "abort": {
-      "already_configured": "Device is already configured",
+      "already_configured": "This LibreLinkUp account is already configured.",
       "reauth_successful": "Reconnected to LibreLinkUp.",
       "reauth_entry_missing": "This LibreLink entry was removed."
+    }
+  },
+  "exceptions": {
+    "duplicate_account": {
+      "message": "This LibreLinkUp account is already configured."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "last_measurement": {
+        "name": "Last measurement"
+      }
     }
   }
 }
