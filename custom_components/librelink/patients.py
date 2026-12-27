@@ -2,15 +2,19 @@
 
 from collections.abc import Callable
 
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_send
 
+from .const import DOMAIN
 from .coordinator import LibreLinkDataUpdateCoordinator
 
 
 class PatientPool:
     """Assign each patient to the first active account that discovers the patient."""
 
-    def __init__(self) -> None:
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self._sources: dict[str, str] = {}
         self._coordinators: dict[str, LibreLinkDataUpdateCoordinator] = {}
         self._owners: dict[str, str] = {}
         self._refresh_listeners: dict[str, Callable[[], None]] = {}
@@ -24,7 +28,7 @@ class PatientPool:
         self._coordinators[entry_id] = coordinator
         self._platforms[entry_id] = []
         self._refresh_listeners[entry_id] = coordinator.async_add_listener(
-            self._async_discover
+            lambda: self._async_discover(entry_id)
         )
         self._async_discover()
 
@@ -60,8 +64,12 @@ class PatientPool:
         }
         self._async_discover()
 
+    def source(self, patient_id: str) -> LibreLinkDataUpdateCoordinator | None:
+        """Return the account currently providing this patient's readings."""
+        return self._coordinators.get(self._sources.get(patient_id, ""))
+
     @callback
-    def _async_discover(self) -> None:
+    def _async_discover(self, refreshed: str | None = None) -> None:
         """Keep current owners across transient failures and newly added accounts."""
         for entry_id, coordinator in self._coordinators.items():
             if not coordinator.last_update_success:
@@ -73,3 +81,23 @@ class PatientPool:
             ]
             for add_patients in self._platforms[entry_id]:
                 add_patients(owned_patients)
+
+        for patient_id in self._sources.keys() - self._owners.keys():
+            del self._sources[patient_id]
+        for patient_id in self._owners:
+            old = self._sources.get(patient_id)
+            source = self._coordinators.get(old)
+            if source is None or (
+                source.last_update_success and patient_id not in source.data
+            ):
+                self._sources.pop(patient_id, None)
+                for entry_id, coordinator in self._coordinators.items():
+                    if (
+                        coordinator.last_update_success
+                        and patient_id in coordinator.data
+                    ):
+                        self._sources[patient_id] = entry_id
+                        break
+            active = self._sources.get(patient_id)
+            if old != active or (active is not None and active == refreshed):
+                async_dispatcher_send(self.hass, f"{DOMAIN}_update_{patient_id}")
