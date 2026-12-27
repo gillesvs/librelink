@@ -83,11 +83,11 @@ class LibreLinkApiClient:
                 response = await self._async_get_fresh_connections()
             else:
                 try:
-                    response = await self._async_get_fresh_connections()
+                    response = await self._async_get_connections()
                 except (LibreLinkApiAuthenticationError, LibreLinkApiAccessError):
                     self._ticket = None
                     await self._async_login()
-                    response = await self._async_get_connections()
+                    response = await self._async_get_fresh_connections()
 
             self._backoff = 0
             self._retry_at = 0

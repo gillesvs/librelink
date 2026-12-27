@@ -228,6 +228,19 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             await self.client.async_get_data()
         self.assertEqual(self.login_count, 2)
 
+    async def test_renewed_ticket_denied(self):
+        for http_status, api_status in ((401, 0), (200, 2)):
+            with self.subTest(http_status=http_status):
+                self.connection_status = 200
+                self.connection_response = None
+                await self.client.async_get_data()
+                before = self.login_count
+                self.connection_status = http_status
+                self.connection_response = {"status": api_status}
+                with self.assertRaises(LibreLinkApiAccessError):
+                    await self.client.async_get_data()
+                self.assertEqual(self.login_count, before + 1)
+
     async def test_login_errors(self):
         self.login_status = 401
         with self.assertRaises(LibreLinkApiAuthenticationError):
@@ -398,6 +411,17 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(state("binary_sensor", "new_isLow").state, "on")
 
+            measurement["FactoryTimestamp"] = (now - timedelta(minutes=1)).isoformat()
+            measurement["ValueInMgPerDl"] = 110
+            await coordinator.async_refresh()
+            self.assertEqual(state("sensor", "new_value").state, "2.8")
+            self.connections[0]["sensor"] = {"sn": "replacement"}
+            await coordinator.async_refresh()
+            self.assertEqual(state("sensor", "new_value").state, "6.1")
+            measurement["FactoryTimestamp"] = now.isoformat()
+            measurement["ValueInMgPerDl"] = 50
+            await coordinator.async_refresh()
+
             duplicate = await hass.config_entries.flow.async_init(
                 DOMAIN, context={"source": config_entries.SOURCE_USER}
             )
@@ -495,6 +519,19 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 registry.async_get(original_id).config_entry_id, legacy.entry_id
             )
+
+            self.connections[0]["glucoseMeasurement"] = {
+                "FactoryTimestamp": utcnow().isoformat(),
+                "ValueInMgPerDl": 126,
+            }
+            await other.runtime_data.async_refresh()
+            legacy.runtime_data.async_set_updated_data({})
+            await hass.async_block_till_done()
+            self.assertEqual(hass.states.get(original_id).state, "7.0")
+            self.connections[0]["glucoseMeasurement"]["ValueInMgPerDl"] = 90
+            await other.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            self.assertEqual(hass.states.get(original_id).state, "5.0")
 
             self.assertTrue(await hass.config_entries.async_unload(legacy.entry_id))
             await hass.async_block_till_done()
