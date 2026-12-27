@@ -1,6 +1,7 @@
 """Data update coordinator for LibreLink."""
 
-from datetime import timedelta
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -42,7 +43,7 @@ class LibreLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Patient]]):
     async def _async_update_data(self) -> dict[str, Patient]:
         """Fetch connections and report errors through Home Assistant."""
         try:
-            return await self.client.async_get_data()
+            patients = await self.client.async_get_data()
         except LibreLinkApiAuthenticationError as err:
             raise ConfigEntryAuthFailed(str(err)) from err
         except LibreLinkApiCommunicationError as err:
@@ -51,3 +52,20 @@ class LibreLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Patient]]):
             raise UpdateFailed(str(err), retry_after=300) from err
         except LibreLinkApiError as err:
             raise UpdateFailed(str(err)) from err
+
+        now = datetime.now(UTC)
+        for patient_id, patient in patients.items():
+            previous = (self.data or {}).get(patient_id)
+            if (
+                previous is not None
+                and previous.sensor_serial == patient.sensor_serial
+                and previous.sensor_activation == patient.sensor_activation
+                and (last := previous.measurement) is not None
+                and last.glucose is not None
+                and last.age(now) is not None
+                and (current := patient.measurement) is not None
+                and current.timestamp is not None
+                and current.timestamp < last.timestamp
+            ):
+                patients[patient_id] = replace(patient, measurement=last)
+        return patients
