@@ -40,7 +40,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LibreLinkConfigEntry) ->
 
     entry.runtime_data = coordinator
     if DOMAIN not in hass.data:
-        hass.data[DOMAIN] = PatientPool()
+        hass.data[DOMAIN] = PatientPool(hass)
     pool = hass.data[DOMAIN]
     pool.async_add_entry(entry.entry_id, coordinator)
     entry.async_on_unload(lambda: pool.async_remove_entry(entry.entry_id))
