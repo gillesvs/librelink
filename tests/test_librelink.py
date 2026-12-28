@@ -253,7 +253,7 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(LibreLinkApiAccountActionError):
             await self.client.async_get_data()
 
-    async def _open_home_assistant(self, config=None):
+    async def _open_home_assistant(self, config=None, reminder=False):
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         config_dir = Path(temp.name)
@@ -261,11 +261,53 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
         (config_dir / "custom_components").symlink_to(
             components, target_is_directory=True
         )
+        if reminder:
+            folder = config_dir / "blueprints/automation/librelink"
+            folder.mkdir(parents=True)
+            (folder / "reminder.yaml").write_bytes(
+                (
+                    components.parent
+                    / "blueprints/automation/replacement-reminder.yaml"
+                ).read_bytes()
+            )
         hass = HomeAssistant(str(config_dir))
         self.addAsyncCleanup(hass.async_stop, force=True)
         loader.async_setup(hass)
         self.assertIs(await bootstrap.async_from_config_dict(config or {}, hass), hass)
         return hass
+
+    async def test_reminder_blueprint(self):
+        sent = asyncio.Event()
+
+        async def notify(call):
+            sent.set()
+
+        entity = "sensor.test_expected_end"
+        config = {
+            "automation": [
+                {
+                    "alias": "test reminder",
+                    "use_blueprint": {
+                        "path": "librelink/reminder.yaml",
+                        "input": {
+                            "expected_end": entity,
+                            "advance": "-24:00:00",
+                            "notify": [{"action": "test.notify"}],
+                        },
+                    },
+                }
+            ]
+        }
+        hass = await self._open_home_assistant(config, reminder=True)
+        hass.services.async_register("test", "notify", notify)
+        await hass.async_start()
+        await hass.async_block_till_done()
+        hass.states.async_set(
+            entity,
+            (utcnow() + timedelta(days=1, seconds=2)).isoformat(),
+            {"device_class": "timestamp"},
+        )
+        await asyncio.wait_for(sent.wait(), timeout=6)
 
     async def test_real_home_assistant_config_entry(self):
         hass = await self._open_home_assistant()
@@ -417,6 +459,56 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(state("sensor", "second_value").state, "7.0")
             self.assertEqual(state("sensor", "new_value").state, "unavailable")
+
+            async def setting(platform, patient, key, value):
+                entity = state(platform, f"{patient}_{key}").entity_id
+                service, field = (
+                    ("select_option", "option")
+                    if platform == "select"
+                    else ("set_value", "value")
+                )
+                await hass.services.async_call(
+                    platform,
+                    service,
+                    {"entity_id": entity, field: value},
+                    blocking=True,
+                )
+                await hass.async_block_till_done()
+
+            self.assertEqual(state("sensor", "second_expected_end").state, "unknown")
+            await setting("select", "second", "lifetime", "15")
+            self.assertEqual(state("sensor", "second_expected_end").state, "unknown")
+            activation = now - timedelta(days=16)
+            second["sensor"]["a"] = activation.timestamp()
+            self.connections[0]["sensor"]["a"] = activation.timestamp()
+            await coordinator.async_refresh()
+            await setting("select", "new", "lifetime", "14")
+            self.assertEqual(
+                state("sensor", "new_expected_end").state,
+                (activation + timedelta(days=14)).isoformat(),
+            )
+            self.assertEqual(
+                state("sensor", "second_expected_end").state,
+                (activation + timedelta(days=15)).isoformat(),
+            )
+            self.assertEqual(
+                state("binary_sensor", "second_reading_stale").state, "off"
+            )
+            await setting("number", "new", "custom_days", 10)
+            await setting("select", "new", "lifetime", "custom")
+            self.connections[0]["sensor"] = {"sn": "another", "a": now.timestamp()}
+            await coordinator.async_refresh()
+            self.assertEqual(
+                state("sensor", "new_expected_end").state,
+                (now + timedelta(days=10)).isoformat(),
+            )
+            self.assertEqual(
+                state("sensor", "second_expected_end").state,
+                (activation + timedelta(days=15)).isoformat(),
+            )
+            self.assertEqual(state("binary_sensor", "new_reading_stale").state, "on")
+            self.assertIsNotNone(state("sensor", "second_last_sync"))
+
             second["glucoseMeasurement"]["ValueInMgPerDl"] = 144
             await coordinator.async_refresh()
             self.assertEqual(state("sensor", "second_value").state, "8.0")

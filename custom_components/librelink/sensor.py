@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -52,6 +52,8 @@ async def async_setup_entry(
                     ("sensor", "Active Sensor", "days"),
                     ("delay", "Minutes since update", UnitOfTime.MINUTES),
                     ("last_measurement", None, None),
+                    ("expected_end", None, None),
+                    ("last_sync", None, None),
                 )
             ]
         )
@@ -77,14 +79,16 @@ class LibreLinkSensor(LibreLinkDevice, SensorEntity):
             self._attr_device_class = SensorDeviceClass.BLOOD_GLUCOSE_CONCENTRATION
             self._attr_state_class = SensorStateClass.MEASUREMENT
             self._attr_suggested_unit_of_measurement = unit
-        elif key == "last_measurement":
-            self._attr_translation_key = "last_measurement"
+        elif key in ("last_measurement", "expected_end", "last_sync"):
+            self._attr_translation_key = key
             self._attr_device_class = SensorDeviceClass.TIMESTAMP
             self._attr_entity_category = EntityCategory.DIAGNOSTIC
 
     @property
     def available(self) -> bool:
         """Keep age and last reading visible while a sample is stale."""
+        if self.key == "last_sync":
+            return self._pool.source(self.patient_id) is not None
         if self.key in ("value", "trend"):
             return super().available and self.has_fresh_measurement
         return super().available
@@ -92,6 +96,22 @@ class LibreLinkSensor(LibreLinkDevice, SensorEntity):
     @property
     def native_value(self) -> int | float | str | datetime | None:
         """Return the latest measurement or sensor status."""
+        if self.key == "last_sync":
+            source = self._pool.source(self.patient_id)
+            return source.last_sync if source else None
+        if self.key == "expected_end":
+            patient = self.patient
+            settings = self._pool.preferences.get(self.patient_id, {})
+            mode = settings.get("lifetime")
+            if patient and patient.sensor_activation and mode in ("14", "15", "custom"):
+                days = (
+                    settings.get("custom_days", 14) if mode == "custom" else int(mode)
+                )
+                try:
+                    return patient.sensor_activation + timedelta(days=days)
+                except OverflowError:
+                    return None
+            return None
         if self.key == "sensor":
             if (patient := self.patient) and (activation := patient.sensor_activation):
                 return max(0, (dt_util.utcnow() - activation).days)

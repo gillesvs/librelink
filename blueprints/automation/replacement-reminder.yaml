@@ -1,0 +1,36 @@
+blueprint:
+  name: LibreLink sensor replacement reminder
+  description: Run your notification action before the selected patient's estimated sensor end.
+  domain: automation
+  input:
+    expected_end:
+      name: Expected sensor end
+      selector:
+        entity:
+          filter:
+            - integration: librelink
+              domain: sensor
+              device_class: timestamp
+    advance:
+      name: Remind me before the estimated end
+      default: "-24:00:00"
+      selector:
+        select:
+          options:
+            - {label: 1 hour, value: "-01:00:00"}
+            - {label: 6 hours, value: "-06:00:00"}
+            - {label: 12 hours, value: "-12:00:00"}
+            - {label: 24 hours, value: "-24:00:00"}
+            - {label: 48 hours, value: "-48:00:00"}
+    notify:
+      name: Notification action
+      description: Choose the notification destination and message.
+      selector:
+        action: {}
+triggers:
+  - trigger: time
+    at:
+      entity_id: !input expected_end
+      offset: !input advance
+actions: !input notify
+mode: single

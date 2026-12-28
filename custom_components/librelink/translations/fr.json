@@ -51,11 +51,33 @@
     "sensor": {
       "last_measurement": {
         "name": "Dernière mesure"
+      },
+      "expected_end": {
+        "name": "Fin prévue du capteur"
+      },
+      "last_sync": {
+        "name": "Dernière synchronisation réussie"
       }
     },
     "binary_sensor": {
       "reading_stale": {
         "name": "Mesure ancienne"
+      }
+    },
+    "number": {
+      "custom_days": {
+        "name": "Durée personnalisée"
+      }
+    },
+    "select": {
+      "lifetime": {
+        "name": "Durée prévue du capteur",
+        "state": {
+          "unspecified": "Non précisée",
+          "14": "14 jours",
+          "15": "15 jours",
+          "custom": "Personnalisée"
+        }
       }
     }
   },

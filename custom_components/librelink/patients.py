@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
 from .coordinator import LibreLinkDataUpdateCoordinator
@@ -14,11 +15,23 @@ class PatientPool:
 
     def __init__(self, hass: HomeAssistant) -> None:
         self.hass = hass
+        self._store = Store(hass, 1, f"{DOMAIN}.lifetimes")
+        self.preferences = {}
         self._sources: dict[str, str] = {}
         self._coordinators: dict[str, LibreLinkDataUpdateCoordinator] = {}
         self._owners: dict[str, str] = {}
         self._refresh_listeners: dict[str, Callable[[], None]] = {}
         self._platforms: dict[str, list[Callable[[list[str]], None]]] = {}
+
+    async def async_load(self):
+        """Restore lifetime choices across restarts and account handovers."""
+        self.preferences = await self._store.async_load() or {}
+
+    @callback
+    def async_set_preference(self, patient_id, key, value):
+        self.preferences.setdefault(patient_id, {})[key] = value
+        self._store.async_delay_save(lambda: self.preferences, 1)
+        async_dispatcher_send(self.hass, f"{DOMAIN}_update_{patient_id}")
 
     @callback
     def async_add_entry(

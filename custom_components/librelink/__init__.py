@@ -13,7 +13,15 @@ from .const import BASE_URL_LIST, COUNTRY, DOMAIN
 from .coordinator import LibreLinkConfigEntry, LibreLinkDataUpdateCoordinator
 from .patients import PatientPool
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
+PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.SELECT, Platform.NUMBER]
+
+
+async def async_setup(hass: HomeAssistant, config: dict) -> bool:
+    """Load shared patient preferences once before setting up entries."""
+    pool = PatientPool(hass)
+    await pool.async_load()
+    hass.data[DOMAIN] = pool
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: LibreLinkConfigEntry) -> bool:
@@ -40,8 +48,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: LibreLinkConfigEntry) ->
         hass.config_entries.async_update_entry(entry, unique_id=client.account_id)
 
     entry.runtime_data = coordinator
-    if DOMAIN not in hass.data:
-        hass.data[DOMAIN] = PatientPool(hass)
     pool = hass.data[DOMAIN]
     pool.async_add_entry(entry.entry_id, coordinator)
     entry.async_on_unload(lambda: pool.async_remove_entry(entry.entry_id))

@@ -33,6 +33,7 @@ class LibreLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Patient]]):
     ) -> None:
         """Initialize the coordinator."""
         self.client = client
+        self.last_sync: datetime | None = None
         super().__init__(
             hass=hass,
             config_entry=entry,
@@ -83,4 +84,5 @@ class LibreLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Patient]]):
                 and current.timestamp < last.timestamp
             ):
                 patients[patient_id] = replace(patient, measurement=last)
+        self.last_sync = now
         return patients
