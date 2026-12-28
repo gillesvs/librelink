@@ -9,6 +9,16 @@
 [integration_librelink]: https://github.com/gillesvs/librelink.git
 [buymecoffee]: https://www.buymeacoffee.com/gillesvs
 
+## Stable release 1.4.0
+
+Update LibreLink in HACS and restart Home Assistant. Existing entries keep their patient and glucose entity IDs. Home Assistant 2026.6.0 or later is required.
+
+- Use the **Reading stale** binary sensor in automations when a patient's last reading exceeds your configured age limit (15 minutes by default). The ApexCharts example below leaves gaps in the glucose curve. A stale reading alone cannot confirm sensor expiry. [Issue #69](https://github.com/gillesvs/librelink/issues/69)
+- Look in **Settings → System → Repairs** if a connected account has no shared patients. When a patient is shared, their entities appear automatically. [Issue #40](https://github.com/gillesvs/librelink/issues/40)
+- Setup distinguishes a rejected password, an unknown redirect region, and denied access to readings after login. For denied access, check whether the shared readings are visible in LibreLinkUp. [Issue #70](https://github.com/gillesvs/librelink/issues/70)
+
+Tests use real Home Assistant instances and a local LibreLinkUp simulation with synthetic patients and sensors. Live Abbott service compatibility and physical sensor behavior were not verified. [Release notes](https://github.com/gillesvs/librelink/releases/tag/v1.4.0)
+
 **This integration will set up the following platforms for each patient linked to the librelinkUp account.**
 
 Platform | Description
