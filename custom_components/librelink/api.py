@@ -30,6 +30,10 @@ class LibreLinkApiError(Exception):
     """Indicate an unexpected response from LibreLinkUp."""
 
 
+class LibreLinkRegionError(LibreLinkApiError):
+    """An account redirected to an unsupported region."""
+
+
 class LibreLinkApiCommunicationError(LibreLinkApiError):
     """Indicate a temporary communication problem."""
 
@@ -133,9 +137,9 @@ class LibreLinkApiClient:
         """Classify a rejected freshly issued ticket as an access problem."""
         try:
             return await self._async_get_connections()
-        except LibreLinkApiAuthenticationError as err:
+        except (LibreLinkApiAuthenticationError, LibreLinkApiAccessError) as err:
             raise LibreLinkApiAccessError(
-                "LibreLinkUp denied access after login"
+                "LibreLinkUp denied access after login. Verify that shared readings are visible in LibreLinkUp."
             ) from err
 
     async def _async_get_connections(self) -> dict[str, Any]:
@@ -170,7 +174,9 @@ class LibreLinkApiClient:
                         not isinstance(region, str)
                         or (target := REGIONAL_API_URLS.get(region.lower())) is None
                     ):
-                        raise LibreLinkApiError("Unknown LibreLinkUp login region")
+                        raise LibreLinkRegionError(
+                            "Unknown LibreLinkUp login region. Select Global or report the unsupported region."
+                        )
                     base_url = target
                     continue
 

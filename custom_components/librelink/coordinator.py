@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryAuthFailed
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import (
@@ -53,6 +54,20 @@ class LibreLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Patient]]):
         except LibreLinkApiError as err:
             raise UpdateFailed(str(err)) from err
 
+        issue_id = f"no_patients_{self.config_entry.entry_id}"
+        if patients:
+            ir.async_delete_issue(self.hass, DOMAIN, issue_id)
+        else:
+            ir.async_create_issue(
+                self.hass,
+                DOMAIN,
+                issue_id,
+                is_fixable=False,
+                severity=ir.IssueSeverity.WARNING,
+                translation_key="no_patients",
+                translation_placeholders={"account": self.config_entry.title},
+                is_persistent=False,
+            )
         now = datetime.now(UTC)
         for patient_id, patient in patients.items():
             previous = (self.data or {}).get(patient_id)

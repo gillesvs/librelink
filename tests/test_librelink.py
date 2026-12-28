@@ -399,6 +399,29 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             self.assertIsNotNone(state("sensor", "new_last_measurement"))
             stable_entity_id = state("sensor", "new_value").entity_id
 
+            self.assertEqual(state("binary_sensor", "new_reading_stale").state, "on")
+            second = {
+                "patientId": "second",
+                "sensor": {"sn": "synthetic-3-plus", "pt": 4},
+                "glucoseMeasurement": {
+                    "FactoryTimestamp": now.isoformat(),
+                    "ValueInMgPerDl": 126,
+                },
+            }
+            self.connections[0]["sensor"] = {"sn": "synthetic-2-plus", "pt": 3}
+            self.connections.append(second)
+            await coordinator.async_refresh()
+            await hass.async_block_till_done()
+            self.assertEqual(
+                state("binary_sensor", "second_reading_stale").state, "off"
+            )
+            self.assertEqual(state("sensor", "second_value").state, "7.0")
+            self.assertEqual(state("sensor", "new_value").state, "unavailable")
+            second["glucoseMeasurement"]["ValueInMgPerDl"] = 144
+            await coordinator.async_refresh()
+            self.assertEqual(state("sensor", "second_value").state, "8.0")
+            self.assertEqual(state("binary_sensor", "new_reading_stale").state, "on")
+
             measurement["FactoryTimestamp"] = (now + timedelta(minutes=5)).isoformat()
             await coordinator.async_refresh()
             self.assertEqual(state("sensor", "new_delay").state, "unknown")

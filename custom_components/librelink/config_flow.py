@@ -16,6 +16,7 @@ from .api import (
     LibreLinkApiClient,
     LibreLinkApiCommunicationError,
     LibreLinkApiError,
+    LibreLinkRegionError,
 )
 from .const import (
     BASE_URL_LIST,
@@ -208,6 +209,8 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             return None, "auth"
         except LibreLinkApiAccessError:
             return None, "access"
+        except LibreLinkRegionError:
+            return None, "region"
         except LibreLinkApiCommunicationError:
             return None, "connection"
         except LibreLinkApiError as err:

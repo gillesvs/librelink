@@ -5,6 +5,7 @@ from __future__ import annotations
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME, Platform
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import ConfigEntryError
+from homeassistant.helpers import issue_registry as ir
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .api import LibreLinkApiClient
@@ -50,4 +51,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: LibreLinkConfigEntry) ->
 
 async def async_unload_entry(hass: HomeAssistant, entry: LibreLinkConfigEntry) -> bool:
     """Unload LibreLink and its platforms."""
-    return await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    unloaded = await hass.config_entries.async_unload_platforms(entry, PLATFORMS)
+    if unloaded:
+        ir.async_delete_issue(hass, DOMAIN, f"no_patients_{entry.entry_id}")
+    return unloaded

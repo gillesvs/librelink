@@ -33,8 +33,9 @@
       "connection": "Unable to connect to the server.",
       "unknown": "Unknown error occurred.",
       "account_action": "Complete the requested account step in the LibreLinkUp app, then try again.",
-      "access": "LibreLinkUp denied access to this account’s readings.",
-      "wrong_account": "This login belongs to a different LibreLinkUp account."
+      "access": "Access denied. Check that shared readings are visible in LibreLinkUp.",
+      "wrong_account": "This login belongs to a different LibreLinkUp account.",
+      "region": "Unknown login region. Try Global and report the region if it remains unsupported."
     },
     "abort": {
       "already_configured": "This LibreLinkUp account is already configured.",
@@ -52,6 +53,17 @@
       "last_measurement": {
         "name": "Last measurement"
       }
+    },
+    "binary_sensor": {
+      "reading_stale": {
+        "name": "Reading stale"
+      }
+    }
+  },
+  "issues": {
+    "no_patients": {
+      "title": "No patients shared with {account}",
+      "description": "Accept a sharing invitation in LibreLinkUp. Shared patients will appear automatically."
     }
   }
 }

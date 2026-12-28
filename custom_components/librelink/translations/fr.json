@@ -32,8 +32,9 @@
       "connection": "Impossible de joindre LibreLinkUp.",
       "unknown": "Réponse inattendue de LibreLinkUp.",
       "account_action": "Terminez la procédure demandée dans l’application LibreLinkUp, puis réessayez.",
-      "access": "LibreLinkUp refuse l’accès aux mesures de ce compte.",
-      "wrong_account": "Cette connexion correspond à un autre compte LibreLinkUp."
+      "access": "Accès refusé. Vérifiez que les mesures partagées sont visibles dans LibreLinkUp.",
+      "wrong_account": "Cette connexion correspond à un autre compte LibreLinkUp.",
+      "region": "Région de redirection inconnue. Essayez Global et signalez la région si le problème persiste."
     },
     "abort": {
       "reauth_successful": "Connexion à LibreLinkUp rétablie.",
@@ -51,6 +52,17 @@
       "last_measurement": {
         "name": "Dernière mesure"
       }
+    },
+    "binary_sensor": {
+      "reading_stale": {
+        "name": "Mesure ancienne"
+      }
+    }
+  },
+  "issues": {
+    "no_patients": {
+      "title": "Aucun patient partagé pour {account}",
+      "description": "Acceptez une invitation dans LibreLinkUp. Les patients partagés apparaîtront automatiquement."
     }
   }
 }

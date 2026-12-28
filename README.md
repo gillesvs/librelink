@@ -28,6 +28,21 @@ Platform | Description
 
 See the [example mini-graph-card configuration](custom_components/librelink/mini-graph-glucose.yml).
 
+For a graph with explicit gaps, install apexcharts-card and paste this into a manual dashboard card. Replace the entity ID with your glucose entity.
+
+```yaml
+type: custom:apexcharts-card
+graph_span: 24h
+series:
+  - entity: sensor.example_patient_glucose_measurement
+    type: line
+    curve: straight
+    fill_raw: 'null'
+    extend_to: false
+```
+
+The **Reading stale** binary sensor turns on when the timestamp exceeds the configured age. An absent timestamp gives an unknown state. A service outage makes the entity unavailable. LibreLinkUp connection data used here does not confirm the end of a sensor session. The integration therefore reports age without assuming a 14- or 15-day lifetime for Libre 2 Plus or Libre 3 Plus.
+
 ## Installation
 
 Requires Home Assistant **2026.6.0** or newer.
