@@ -2,6 +2,8 @@
 
 [English](README.md) · [Français](README.fr.md) · **Deutsch**
 
+<img src="docs/images/freestyle-librelink.png" alt="Symbol der FreeStyle LibreLink App" width="88" height="88">
+
 LibreLink zeigt die mit Ihrem LibreLinkUp-Konto geteilten Glukosewerte in Home Assistant an. Die Integration legt pro Patient ein Gerät an, speichert 90 Tage Verlauf für Statistiken und bringt fünf Dashboard-Karten mit.
 
 <img src="docs/images/day-de.png" alt="LibreLink-Karte, Reiter Tag" width="380"> <img src="docs/images/weeks-de.png" alt="LibreLink-Wochenkarte" width="380">

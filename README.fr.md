@@ -2,6 +2,8 @@
 
 [English](README.md) · **Français** · [Deutsch](README.de.md)
 
+<img src="docs/images/freestyle-librelink.png" alt="Icône de l’application FreeStyle LibreLink" width="88" height="88">
+
 LibreLink affiche dans Home Assistant les glycémies partagées avec votre compte LibreLinkUp. L’intégration crée un appareil par patient, conserve 90 jours d’historique pour les statistiques et fournit cinq cartes de tableau de bord.
 
 <img src="docs/images/day-fr.png" alt="Carte LibreLink, onglet Jour" width="380"> <img src="docs/images/weeks-fr.png" alt="Carte LibreLink semaines" width="380">
