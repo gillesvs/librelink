@@ -2,6 +2,8 @@
 
 **English** · [Français](README.fr.md) · [Deutsch](README.de.md)
 
+<img src="docs/images/freestyle-librelink.png" alt="FreeStyle LibreLink app icon" width="88" height="88">
+
 LibreLink brings the glucose readings shared with your LibreLinkUp account into Home Assistant. It creates one device per patient, keeps 90 days of history for statistics, and includes five dashboard cards.
 
 <img src="docs/images/day-en.png" alt="LibreLink card, Day tab" width="380"> <img src="docs/images/weeks-en.png" alt="LibreLink weeks card" width="380">
