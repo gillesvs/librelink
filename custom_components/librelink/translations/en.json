@@ -10,7 +10,11 @@
           "password": "Password",
           "Country": "Select your region",
           "unit_of_measurement": "Unit for glucose measurement",
-          "max_reading_age": "Maximum reading age (min)"
+          "max_reading_age": "Maximum reading age (min)",
+          "hide_identity": "Hide patient identity"
+        },
+        "data_description": {
+          "hide_identity": "Shows a pseudonym you choose instead of the name, and removes the patient ID and serial number from attributes."
         }
       },
       "reauth_confirm": {
@@ -24,7 +28,20 @@
         "data": {
           "Country": "Select your region",
           "unit_of_measurement": "Unit for glucose measurement",
-          "max_reading_age": "Maximum reading age (min)"
+          "max_reading_age": "Maximum reading age (min)",
+          "hide_identity": "Hide patient identity",
+          "rename_entities": "Rename entity IDs to match"
+        },
+        "data_description": {
+          "hide_identity": "Shows a pseudonym you choose instead of the name, and removes the patient ID and serial number from attributes.",
+          "rename_entities": "Removes the name from entity IDs. Home Assistant keeps their history, but you must update dashboards and automations."
+        }
+      },
+      "alias": {
+        "title": "Pseudonym for patient {number} of {total}",
+        "description": "Choose the name Home Assistant will show instead of **{patient}**.",
+        "data": {
+          "alias": "Pseudonym"
         }
       }
     },
@@ -35,12 +52,15 @@
       "account_action": "Complete the requested account step in the LibreLinkUp app, then try again.",
       "access": "Access denied. Check that shared readings are visible in LibreLinkUp.",
       "wrong_account": "This login belongs to a different LibreLinkUp account.",
-      "region": "Unknown login region. Try Global and report the region if it remains unsupported."
+      "region": "Unknown login region. Try Global and report the region if it remains unsupported.",
+      "alias_empty": "Enter a pseudonym.",
+      "alias_used": "Another patient already uses this pseudonym."
     },
     "abort": {
       "already_configured": "This LibreLinkUp account is already configured.",
       "reauth_successful": "Reconnected to LibreLinkUp.",
-      "reauth_entry_missing": "This LibreLink entry was removed."
+      "reauth_entry_missing": "This LibreLink entry was removed.",
+      "reconfigure_successful": "LibreLink was reconfigured."
     }
   },
   "exceptions": {
@@ -50,6 +70,15 @@
   },
   "entity": {
     "sensor": {
+      "glucose": {
+        "name": "Glucose Measurement"
+      },
+      "active_sensor": {
+        "name": "Active Sensor"
+      },
+      "reading_age": {
+        "name": "Minutes since update"
+      },
       "last_measurement": {
         "name": "Last measurement"
       },
@@ -58,16 +87,104 @@
       },
       "last_sync": {
         "name": "Last successful sync"
+      },
+      "change_15m": {
+        "name": "Change over 15 minutes"
+      },
+      "last_event": {
+        "name": "Last logbook event"
+      },
+      "app_version": {
+        "name": "Uploading app version"
+      },
+      "target_low": {
+        "name": "Target range minimum"
+      },
+      "target_high": {
+        "name": "Target range maximum"
+      },
+      "alarm_low": {
+        "name": "Low alarm threshold"
+      },
+      "alarm_high": {
+        "name": "High alarm threshold"
+      },
+      "urgent_low": {
+        "name": "Urgent low threshold"
+      },
+      "mean_24h": {
+        "name": "Average glucose 24 h"
+      },
+      "in_range_24h": {
+        "name": "Time in range 24 h"
+      },
+      "mean_14d": {
+        "name": "Average glucose 14 d"
+      },
+      "in_range_14d": {
+        "name": "Time in range 14 d"
+      },
+      "below_range_14d": {
+        "name": "Time below range 14 d"
+      },
+      "above_range_14d": {
+        "name": "Time above range 14 d"
+      },
+      "variability_14d": {
+        "name": "Glucose variability 14 d"
+      },
+      "gmi_14d": {
+        "name": "Estimated HbA1c (GMI) 14 d"
+      },
+      "coverage_14d": {
+        "name": "Data captured 14 d"
+      },
+      "trend_state": {
+        "name": "Glucose trend",
+        "state": {
+          "falling_fast": "Falling fast",
+          "falling": "Falling",
+          "stable": "Stable",
+          "rising": "Rising",
+          "rising_fast": "Rising fast"
+        }
+      },
+      "range": {
+        "name": "Glucose range",
+        "state": {
+          "very_low": "Very low",
+          "low": "Low",
+          "in_range": "In range",
+          "high": "High",
+          "very_high": "Very high"
+        }
       }
     },
     "binary_sensor": {
+      "is_high": {
+        "name": "Is High"
+      },
+      "is_low": {
+        "name": "Is Low"
+      },
       "reading_stale": {
         "name": "Reading stale"
+      },
+      "alarm": {
+        "name": "Alarm reported"
       }
     },
     "number": {
       "custom_days": {
         "name": "Custom lifetime"
+      },
+      "lab_hba1c": {
+        "name": "Laboratory HbA1c"
+      }
+    },
+    "date": {
+      "lab_hba1c_date": {
+        "name": "Laboratory HbA1c date"
       }
     },
     "select": {

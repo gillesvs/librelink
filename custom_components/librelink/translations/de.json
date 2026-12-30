@@ -1,0 +1,208 @@
+{
+  "title": "LibreLink-Integration",
+  "config": {
+    "step": {
+      "user": {
+        "title": "E-Mail-Adresse und Passwort eingeben",
+        "description": "Dokumentation: {documentation_url}",
+        "data": {
+          "username": "E-Mail-Adresse",
+          "password": "Passwort",
+          "Country": "Region",
+          "unit_of_measurement": "Einheit für Glukosewerte",
+          "max_reading_age": "Maximales Alter einer Messung (min)",
+          "hide_identity": "Identität der Patienten verbergen"
+        },
+        "data_description": {
+          "hide_identity": "Zeigt statt des Namens ein selbst gewähltes Pseudonym und entfernt Patienten-ID und Seriennummer aus den Attributen."
+        }
+      },
+      "reauth_confirm": {
+        "title": "LibreLink erneut verbinden",
+        "data": {
+          "password": "Passwort"
+        }
+      },
+      "reconfigure": {
+        "title": "LibreLink neu konfigurieren",
+        "data": {
+          "Country": "Region",
+          "unit_of_measurement": "Einheit für Glukosewerte",
+          "max_reading_age": "Maximales Alter einer Messung (min)",
+          "hide_identity": "Identität der Patienten verbergen",
+          "rename_entities": "Entitäts-IDs entsprechend umbenennen"
+        },
+        "data_description": {
+          "hide_identity": "Zeigt statt des Namens ein selbst gewähltes Pseudonym und entfernt Patienten-ID und Seriennummer aus den Attributen.",
+          "rename_entities": "Entfernt den Namen aus den Entitäts-IDs. Home Assistant behält den Verlauf, Dashboards und Automatisierungen müssen Sie jedoch anpassen."
+        }
+      },
+      "alias": {
+        "title": "Pseudonym für Patient {number} von {total}",
+        "description": "Wählen Sie den Namen, den Home Assistant statt **{patient}** anzeigt.",
+        "data": {
+          "alias": "Pseudonym"
+        }
+      }
+    },
+    "error": {
+      "auth": "Benutzername oder Passwort ist falsch.",
+      "connection": "LibreLinkUp ist nicht erreichbar.",
+      "unknown": "Unerwartete Antwort von LibreLinkUp.",
+      "account_action": "Schließen Sie den angeforderten Schritt in der LibreLinkUp-App ab und versuchen Sie es erneut.",
+      "access": "Zugriff verweigert. Prüfen Sie, ob die geteilten Messwerte in LibreLinkUp sichtbar sind.",
+      "wrong_account": "Diese Anmeldung gehört zu einem anderen LibreLinkUp-Konto.",
+      "region": "Unbekannte Anmelderegion. Versuchen Sie Global und melden Sie die Region, falls das Problem bestehen bleibt.",
+      "alias_empty": "Geben Sie ein Pseudonym ein.",
+      "alias_used": "Ein anderer Patient verwendet dieses Pseudonym bereits."
+    },
+    "abort": {
+      "already_configured": "Dieses LibreLinkUp-Konto ist bereits konfiguriert.",
+      "reauth_successful": "Verbindung zu LibreLinkUp wiederhergestellt.",
+      "reauth_entry_missing": "Dieser LibreLink-Eintrag wurde entfernt.",
+      "reconfigure_successful": "LibreLink wurde neu konfiguriert."
+    }
+  },
+  "exceptions": {
+    "duplicate_account": {
+      "message": "Dieses LibreLinkUp-Konto ist bereits konfiguriert."
+    }
+  },
+  "issues": {
+    "no_patients": {
+      "title": "Keine Patienten mit {account} geteilt",
+      "description": "Nehmen Sie eine Einladung in LibreLinkUp an. Geteilte Patienten erscheinen automatisch."
+    }
+  },
+  "entity": {
+    "sensor": {
+      "glucose": {
+        "name": "Glukosewert"
+      },
+      "active_sensor": {
+        "name": "Sensoralter"
+      },
+      "reading_age": {
+        "name": "Minuten seit der Messung"
+      },
+      "last_measurement": {
+        "name": "Letzte Messung"
+      },
+      "expected_end": {
+        "name": "Voraussichtliches Sensorende"
+      },
+      "last_sync": {
+        "name": "Letzte erfolgreiche Synchronisierung"
+      },
+      "change_15m": {
+        "name": "Änderung in 15 Minuten"
+      },
+      "last_event": {
+        "name": "Letztes Protokollereignis"
+      },
+      "app_version": {
+        "name": "App-Version des Patienten"
+      },
+      "target_low": {
+        "name": "Zielbereich Minimum"
+      },
+      "target_high": {
+        "name": "Zielbereich Maximum"
+      },
+      "alarm_low": {
+        "name": "Schwelle Niedrig-Alarm"
+      },
+      "alarm_high": {
+        "name": "Schwelle Hoch-Alarm"
+      },
+      "urgent_low": {
+        "name": "Schwelle dringend niedrig"
+      },
+      "mean_24h": {
+        "name": "Mittlere Glukose 24 h"
+      },
+      "in_range_24h": {
+        "name": "Zeit im Zielbereich 24 h"
+      },
+      "mean_14d": {
+        "name": "Mittlere Glukose 14 T"
+      },
+      "in_range_14d": {
+        "name": "Zeit im Zielbereich 14 T"
+      },
+      "below_range_14d": {
+        "name": "Zeit unter Zielbereich 14 T"
+      },
+      "above_range_14d": {
+        "name": "Zeit über Zielbereich 14 T"
+      },
+      "variability_14d": {
+        "name": "Glukosevariabilität 14 T"
+      },
+      "gmi_14d": {
+        "name": "Geschätzter HbA1c (GMI) 14 T"
+      },
+      "coverage_14d": {
+        "name": "Erfasste Daten 14 T"
+      },
+      "trend_state": {
+        "name": "Glukosetrend",
+        "state": {
+          "falling_fast": "Schnell fallend",
+          "falling": "Fallend",
+          "stable": "Stabil",
+          "rising": "Steigend",
+          "rising_fast": "Schnell steigend"
+        }
+      },
+      "range": {
+        "name": "Glukosebereich",
+        "state": {
+          "very_low": "Sehr niedrig",
+          "low": "Niedrig",
+          "in_range": "Im Zielbereich",
+          "high": "Hoch",
+          "very_high": "Sehr hoch"
+        }
+      }
+    },
+    "binary_sensor": {
+      "is_high": {
+        "name": "Glukose hoch"
+      },
+      "is_low": {
+        "name": "Glukose niedrig"
+      },
+      "reading_stale": {
+        "name": "Messung veraltet"
+      },
+      "alarm": {
+        "name": "Alarm gemeldet"
+      }
+    },
+    "number": {
+      "custom_days": {
+        "name": "Eigene Tragedauer"
+      },
+      "lab_hba1c": {
+        "name": "Labor-HbA1c"
+      }
+    },
+    "date": {
+      "lab_hba1c_date": {
+        "name": "Datum des Labor-HbA1c"
+      }
+    },
+    "select": {
+      "lifetime": {
+        "name": "Erwartete Tragedauer",
+        "state": {
+          "unspecified": "Nicht angegeben",
+          "14": "14 Tage",
+          "15": "15 Tage",
+          "custom": "Benutzerdefiniert"
+        }
+      }
+    }
+  }
+}

@@ -6,8 +6,8 @@ from datetime import timedelta
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import monotonic
-from unittest.mock import patch
+from time import monotonic, time
+from unittest.mock import Mock, patch
 
 from aiohttp import ClientSession, web
 from aiohttp.test_utils import TestServer, unused_port
@@ -16,9 +16,10 @@ from homeassistant.components.recorder import get_instance, history
 from homeassistant.const import CONF_PASSWORD, CONF_UNIT_OF_MEASUREMENT, CONF_USERNAME
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
-from homeassistant.helpers import entity_registry
+from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.util.dt import utcnow
 
+from custom_components.librelink import async_remove_config_entry_device
 from custom_components.librelink.api import (
     LibreLinkApiAccessError,
     LibreLinkApiAccountActionError,
@@ -29,12 +30,17 @@ from custom_components.librelink.api import (
 )
 from custom_components.librelink.const import (
     BASE_URL_LIST,
+    CARD_URL,
+    CLIENT_VERSIONS,
     CONF_MAX_READING_AGE,
     COUNTRY,
     DOMAIN,
     REGIONAL_API_URLS,
-    VERSION_APP,
 )
+from custom_components.librelink.diagnostics import (
+    async_get_config_entry_diagnostics,
+)
+from custom_components.librelink.frontend import websocket_report
 
 ACCOUNT = "test-account"
 PASSWORD = "fixture-password"
@@ -63,9 +69,14 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
         self.username = SETUP_DATA[CONF_USERNAME]
         self.connection_response = None
         self.connections = []
+        self.refused_versions = {}
+        self.expires = None
+        self.secondary = {}
+        self.secondary_status = 200
         app = web.Application()
         app.router.add_post("/llu/auth/login", self.login)
         app.router.add_get("/llu/connections", self.get_connections)
+        app.router.add_get("/llu/connections/{patient}/{kind}", self.get_secondary)
         server = TestServer(app)
         await server.start_server()
         self.addAsyncCleanup(server.close)
@@ -78,7 +89,11 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
 
     async def login(self, request):
         self.login_count += 1
-        self.assertEqual(request.headers["version"], VERSION_APP)
+        version = request.headers["version"]
+        self.assertIn(version, CLIENT_VERSIONS)
+        self.assertEqual(request.headers["User-Agent"], f"LibreLinkUp/{version}")
+        if refused := self.refused_versions.get(version):
+            return refused()
         self.assertEqual(request.headers["product"], "llu.android")
         if self.login_status:
             return web.Response(status=self.login_status)
@@ -95,11 +110,19 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             {
                 "status": 0,
                 "data": {
-                    "authTicket": {"token": self.token},
+                    "authTicket": {"token": self.token, "expires": self.expires},
                     "user": {"id": self.account_id},
                 },
             }
         )
+
+    async def get_secondary(self, request):
+        self.assertEqual(request.headers["Authorization"], f"Bearer {self.token}")
+        if self.secondary_status != 200:
+            return web.Response(status=self.secondary_status)
+        kind = request.match_info["kind"]
+        data = self.secondary.get(kind, {} if kind == "graph" else [])
+        return web.json_response({"status": 0, "data": data})
 
     async def get_connections(self, request):
         self.headers_seen.append(request.headers["Authorization"])
@@ -137,6 +160,277 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             ],
         )
         self.assertEqual(self.login_count, 2)
+
+    async def test_older_identity_is_used_only_when_needed(self):
+        await self.client.async_get_data()
+        self.assertEqual(self.client.client_version, CLIENT_VERSIONS[0])
+        refusals = (
+            lambda: web.Response(status=403),
+            lambda: web.Response(body=b"\x00\x01", content_type="application/json"),
+            lambda: web.json_response({"status": 0, "data": "encrypted"}),
+        )
+        for refusal in refusals:
+            with self.subTest(refusal=refusal):
+                self.refused_versions = {CLIENT_VERSIONS[0]: refusal}
+                client = LibreLinkApiClient(
+                    self.username, PASSWORD, self.base_url, self.session
+                )
+                await client.async_get_data()
+                self.assertEqual(client.client_version, CLIENT_VERSIONS[1])
+        self.refused_versions = dict.fromkeys(CLIENT_VERSIONS, refusals[0])
+        client = LibreLinkApiClient(
+            self.username, PASSWORD, self.base_url, self.session
+        )
+        with self.assertRaises(LibreLinkApiAccessError):
+            await client.async_get_data()
+        self.assertEqual(client.client_version, CLIENT_VERSIONS[0])
+
+    async def test_short_lived_ticket_is_renewed_before_it_expires(self):
+        self.expires = time() + 60
+        self.connection_response = {"status": 0, "data": []}
+        await self.client.async_get_data()
+        await self.client.async_get_data()
+        self.assertEqual(self.login_count, 2)
+        self.expires = time() + 3600
+        await self.client.async_get_data()
+        await self.client.async_get_data()
+        self.assertEqual(self.login_count, 3)
+
+    async def test_rate_limits_pause_requests(self):
+        locked = {
+            "status": 429,
+            "data": {"code": 60, "data": {"lockout": 300}, "message": "locked"},
+        }
+        for status, response, delay in ((430, None, 60), (None, locked, 300)):
+            with self.subTest(status=status):
+                self.login_count = 0
+                self.login_status, self.login_response = status, response
+                client = LibreLinkApiClient(
+                    self.username, PASSWORD, self.base_url, self.session
+                )
+                for attempt in range(3):
+                    with self.assertRaises(LibreLinkApiCommunicationError) as error:
+                        await client.async_get_data()
+                    if attempt == 0:
+                        self.assertEqual(error.exception.retry_after, delay)
+                self.assertEqual(self.login_count, 1)
+
+    async def test_secondary_data_never_blocks_readings(self):
+        self.connections = [{"patientId": "a"}]
+        await self.client.async_get_data()
+        self.secondary["graph"] = {
+            "activeSensors": [{}],
+            "graphData": [
+                {"FactoryTimestamp": "5/21/2022 1:44:51 AM", "ValueInMgPerDl": 115},
+                {"FactoryTimestamp": "5/21/2022 1:39:50 AM", "ValueInMgPerDl": 117},
+            ],
+        }
+        details = await self.client.async_get_details("a")
+        self.assertEqual([item.glucose for item in details.history], [117, 115])
+        for status in (404, 500):
+            self.secondary_status = status
+            with self.assertRaises(LibreLinkApiError):
+                await self.client.async_get_logbook("a")
+            await self.client.async_get_data()
+        self.secondary_status = 429
+        with self.assertRaises(LibreLinkApiCommunicationError):
+            await self.client.async_get_logbook("a")
+        with self.assertRaises(LibreLinkApiCommunicationError):
+            await self.client.async_get_data()
+
+    async def test_privacy_cards_and_device_removal(self):
+        hass = await self._open_home_assistant(
+            {
+                "http": {"server_host": "127.0.0.1", "server_port": unused_port()},
+                "recorder": {"commit_interval": 0},
+            }
+        )
+        await hass.async_start()
+        entities = entity_registry.async_get(hass)
+        devices = device_registry.async_get(hass)
+        now = utcnow()
+        jane, john = (
+            {
+                "patientId": patient_id,
+                "firstName": name,
+                "lastName": "Doe",
+                "targetLow": 70,
+                "targetHigh": 170,
+                "sensor": {"sn": "SECRETSERIAL", "pt": 4, "a": now.timestamp() - 86400},
+                "glucoseMeasurement": {
+                    "ValueInMgPerDl": 126,
+                    "TrendArrow": 4,
+                    "FactoryTimestamp": now.isoformat(),
+                },
+            }
+            for patient_id, name in (("id-jane", "Jane"), ("id-john", "John"))
+        )
+        self.connections = [jane, john]
+        self.secondary["graph"] = {
+            "graphData": [
+                {
+                    "FactoryTimestamp": (now - timedelta(minutes=minutes)).isoformat(),
+                    "ValueInMgPerDl": 108,
+                }
+                for minutes in range(15, 720, 15)
+            ]
+        }
+
+        def device_of(patient_id):
+            return next(
+                device
+                for device in device_registry.async_entries_for_config_entry(
+                    devices, entry.entry_id
+                )
+                if (DOMAIN, patient_id) in device.identifiers
+            )
+
+        def entity_id(key, platform="sensor"):
+            return entities.async_get_entity_id(platform, DOMAIN, key)
+
+        with patch.dict(BASE_URL_LIST, {"Global": self.base_url}):
+            form = await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": config_entries.SOURCE_USER}
+            )
+            result = await hass.config_entries.flow.async_configure(
+                form["flow_id"], {**SETUP_DATA, "hide_identity": True}
+            )
+            self.assertEqual(result["step_id"], "alias")
+            self.assertEqual(result["description_placeholders"]["patient"], "Jane Doe")
+
+            async def alias(value):
+                return await hass.config_entries.flow.async_configure(
+                    result["flow_id"], {"alias": value}
+                )
+
+            self.assertEqual((await alias(" "))["errors"], {"alias": "alias_empty"})
+            await alias("Blue")
+            self.assertEqual((await alias("blue"))["errors"], {"alias": "alias_used"})
+            entry = (await alias("Green"))["result"]
+            await hass.async_block_till_done()
+
+            self.assertEqual(
+                entity_id("id-jane_value"), "sensor.blue_glucose_measurement"
+            )
+            names = {
+                state.attributes.get("friendly_name")
+                for state in hass.states.async_all()
+                if state.entity_id.partition(".")[2].startswith("blue")
+            }
+            self.assertIn("Blue Expected sensor end", names)
+            self.assertNotIn("Blue", names)
+            visible = str([state.as_dict() for state in hass.states.async_all()])
+            for secret in ("Jane", "John", "Doe", "id-jane", "SECRETSERIAL"):
+                self.assertNotIn(secret, visible)
+            self.assertEqual(
+                hass.states.get(entity_id("id-jane_trend_state")).state, "rising"
+            )
+            self.assertEqual(
+                hass.states.get(entity_id("id-jane_range")).state, "in_range"
+            )
+            self.assertEqual(
+                hass.states.get(entity_id("id-jane_change_15m")).state, "1.0"
+            )
+            self.assertEqual(
+                hass.states.get(entity_id("id-jane_target_high")).state, "9.4"
+            )
+            self.assertEqual(
+                hass.states.get(entity_id("id-jane_gmi_14d")).state, "unknown"
+            )
+
+            diagnostics = str(await async_get_config_entry_diagnostics(hass, entry))
+            for secret in ("Blue", "Jane", "id-jane", PASSWORD, self.username):
+                self.assertNotIn(secret, diagnostics)
+
+            await hass.services.async_call(
+                "number",
+                "set_value",
+                {"entity_id": entity_id("id-jane_lab_hba1c", "number"), "value": 6.9},
+                blocking=True,
+            )
+            await hass.services.async_call(
+                "date",
+                "set_value",
+                {
+                    "entity_id": entity_id("id-jane_lab_hba1c_date", "date"),
+                    "date": "2026-11-12",
+                },
+                blocking=True,
+            )
+
+            def report(entity, allowed=True):
+                connection = Mock()
+                connection.user.permissions.check_entity.return_value = allowed
+                websocket_report(hass, connection, {"id": 1, "entity_id": entity})
+                return connection
+
+            sent = report(entity_id("id-jane_value")).send_result.call_args[0][1]
+            self.assertEqual(sent["name"], "Blue")
+            self.assertEqual(sent["lab"], {"value": 6.9, "date": "2026-11-12"})
+            self.assertEqual(sent["reading"]["change"], 18)
+            self.assertGreater(sent["last_24h"]["coverage"], 45)
+            self.assertNotIn("id-jane", str(sent))
+            self.assertEqual(
+                report(entity_id("id-jane_value"), False).send_error.call_args[0][1],
+                "unauthorized",
+            )
+            self.assertEqual(report("sun.sun").send_error.call_args[0][1], "not_found")
+            async with self.session.get(
+                f"http://127.0.0.1:{hass.http.server_port}{CARD_URL}"
+            ) as response:
+                self.assertEqual(response.status, 200)
+                self.assertIn("librelink-card", await response.text())
+
+            # The user can show the real names again, including in entity IDs.
+            form = await hass.config_entries.flow.async_init(
+                DOMAIN,
+                context={
+                    "source": config_entries.SOURCE_RECONFIGURE,
+                    "entry_id": entry.entry_id,
+                },
+            )
+            settings = {
+                key: value
+                for key, value in SETUP_DATA.items()
+                if key not in (CONF_USERNAME, CONF_PASSWORD)
+            }
+            await hass.config_entries.flow.async_configure(
+                form["flow_id"],
+                {**settings, "hide_identity": False, "rename_entities": True},
+            )
+            await hass.async_block_till_done()
+            self.assertEqual(
+                entity_id("id-jane_value"), "sensor.jane_doe_glucose_measurement"
+            )
+            device = device_of("id-jane")
+            self.assertEqual(device.name, "Jane Doe")
+
+            jane["firstName"] = "Janet"
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            device = device_of("id-jane")
+            self.assertEqual(device.name, "Janet Doe")
+            self.assertFalse(
+                await async_remove_config_entry_device(hass, entry, device)
+            )
+            self.connections = [john]
+            await entry.runtime_data.async_refresh()
+            await hass.async_block_till_done()
+            history_store = hass.data[DOMAIN].history
+            self.assertTrue(history_store.slots("id-jane"))
+            self.assertTrue(await async_remove_config_entry_device(hass, entry, device))
+            self.assertFalse(history_store.slots("id-jane"))
+
+            # The readings kept by the recorder seed an empty history.
+            recorder = get_instance(hass)
+            await asyncio.wait_for(recorder.async_block_till_done(), timeout=10)
+            await history_store.async_forget("id-john")
+            await history_store.async_import_recorder("id-john")
+            self.assertEqual(set(history_store.slots("id-john").values()), {126})
+
+            await hass.config_entries.async_remove(entry.entry_id)
+            await hass.async_block_till_done()
+            self.assertFalse(history_store.slots("id-john"))
 
     async def test_regional_redirect(self):
         async def redirect(_request):

@@ -9,7 +9,11 @@
           "password": "Mot de passe",
           "Country": "Région",
           "unit_of_measurement": "Unité de glycémie",
-          "max_reading_age": "Âge maximal d’une mesure (min)"
+          "max_reading_age": "Âge maximal d’une mesure (min)",
+          "hide_identity": "Masquer l’identité des patients"
+        },
+        "data_description": {
+          "hide_identity": "Affiche un pseudonyme de votre choix à la place du nom, et retire des attributs l’identifiant du patient et le numéro de série."
         }
       },
       "reauth_confirm": {
@@ -23,7 +27,20 @@
         "data": {
           "Country": "Région",
           "unit_of_measurement": "Unité de glycémie",
-          "max_reading_age": "Âge maximal d’une mesure (min)"
+          "max_reading_age": "Âge maximal d’une mesure (min)",
+          "hide_identity": "Masquer l’identité des patients",
+          "rename_entities": "Renommer aussi les identifiants d’entités"
+        },
+        "data_description": {
+          "hide_identity": "Affiche un pseudonyme de votre choix à la place du nom, et retire des attributs l’identifiant du patient et le numéro de série.",
+          "rename_entities": "Retire le nom des identifiants d’entités. Home Assistant conserve leur historique, mais vous devrez mettre à jour vos tableaux de bord et automatisations."
+        }
+      },
+      "alias": {
+        "title": "Pseudonyme du patient {number} sur {total}",
+        "description": "Choisissez le nom que Home Assistant affichera à la place de **{patient}**.",
+        "data": {
+          "alias": "Pseudonyme"
         }
       }
     },
@@ -34,12 +51,15 @@
       "account_action": "Terminez la procédure demandée dans l’application LibreLinkUp, puis réessayez.",
       "access": "Accès refusé. Vérifiez que les mesures partagées sont visibles dans LibreLinkUp.",
       "wrong_account": "Cette connexion correspond à un autre compte LibreLinkUp.",
-      "region": "Région de redirection inconnue. Essayez Global et signalez la région si le problème persiste."
+      "region": "Région de redirection inconnue. Essayez Global et signalez la région si le problème persiste.",
+      "alias_empty": "Saisissez un pseudonyme.",
+      "alias_used": "Un autre patient utilise déjà ce pseudonyme."
     },
     "abort": {
       "reauth_successful": "Connexion à LibreLinkUp rétablie.",
       "reauth_entry_missing": "Cette intégration LibreLink a été supprimée.",
-      "already_configured": "Ce compte LibreLinkUp est déjà configuré."
+      "already_configured": "Ce compte LibreLinkUp est déjà configuré.",
+      "reconfigure_successful": "LibreLink a été reconfiguré."
     }
   },
   "exceptions": {
@@ -49,6 +69,15 @@
   },
   "entity": {
     "sensor": {
+      "glucose": {
+        "name": "Glycémie"
+      },
+      "active_sensor": {
+        "name": "Âge du capteur"
+      },
+      "reading_age": {
+        "name": "Minutes depuis la mesure"
+      },
       "last_measurement": {
         "name": "Dernière mesure"
       },
@@ -57,16 +86,104 @@
       },
       "last_sync": {
         "name": "Dernière synchronisation réussie"
+      },
+      "change_15m": {
+        "name": "Variation sur 15 minutes"
+      },
+      "last_event": {
+        "name": "Dernier événement du journal"
+      },
+      "app_version": {
+        "name": "Version de l’application du patient"
+      },
+      "target_low": {
+        "name": "Cible basse"
+      },
+      "target_high": {
+        "name": "Cible haute"
+      },
+      "alarm_low": {
+        "name": "Seuil d’alarme basse"
+      },
+      "alarm_high": {
+        "name": "Seuil d’alarme haute"
+      },
+      "urgent_low": {
+        "name": "Seuil d’hypoglycémie urgente"
+      },
+      "mean_24h": {
+        "name": "Glycémie moyenne 24 h"
+      },
+      "in_range_24h": {
+        "name": "Temps dans la cible 24 h"
+      },
+      "mean_14d": {
+        "name": "Glycémie moyenne 14 j"
+      },
+      "in_range_14d": {
+        "name": "Temps dans la cible 14 j"
+      },
+      "below_range_14d": {
+        "name": "Temps sous la cible 14 j"
+      },
+      "above_range_14d": {
+        "name": "Temps au-dessus de la cible 14 j"
+      },
+      "variability_14d": {
+        "name": "Variabilité glycémique 14 j"
+      },
+      "gmi_14d": {
+        "name": "HbA1c estimée (GMI) 14 j"
+      },
+      "coverage_14d": {
+        "name": "Données captées 14 j"
+      },
+      "trend_state": {
+        "name": "Tendance de la glycémie",
+        "state": {
+          "falling_fast": "En forte baisse",
+          "falling": "En baisse",
+          "stable": "Stable",
+          "rising": "En hausse",
+          "rising_fast": "En forte hausse"
+        }
+      },
+      "range": {
+        "name": "Zone de glycémie",
+        "state": {
+          "very_low": "Très bas",
+          "low": "Bas",
+          "in_range": "Dans la cible",
+          "high": "Haut",
+          "very_high": "Très haut"
+        }
       }
     },
     "binary_sensor": {
+      "is_high": {
+        "name": "Glycémie haute"
+      },
+      "is_low": {
+        "name": "Glycémie basse"
+      },
       "reading_stale": {
         "name": "Mesure ancienne"
+      },
+      "alarm": {
+        "name": "Alarme signalée"
       }
     },
     "number": {
       "custom_days": {
         "name": "Durée personnalisée"
+      },
+      "lab_hba1c": {
+        "name": "HbA1c de laboratoire"
+      }
+    },
+    "date": {
+      "lab_hba1c_date": {
+        "name": "Date de l’HbA1c de laboratoire"
       }
     },
     "select": {
@@ -86,5 +203,6 @@
       "title": "Aucun patient partagé pour {account}",
       "description": "Acceptez une invitation dans LibreLinkUp. Les patients partagés apparaîtront automatiquement."
     }
-  }
+  },
+  "title": "Intégration LibreLink"
 }

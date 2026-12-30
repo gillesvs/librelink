@@ -38,6 +38,13 @@ class Patient:
     measurement: Measurement | None
     sensor_activation: datetime | None
     sensor_serial: str | None
+    target_low: float | None = None
+    target_high: float | None = None
+    alarm_low: float | None = None
+    alarm_high: float | None = None
+    urgent_low: float | None = None
+    app_version: str | None = None
+    alarm_active: bool | None = None
 
     @classmethod
     def from_connection(cls, connection: dict) -> "Patient":
@@ -72,7 +79,73 @@ class Patient:
                 is_high=_boolean(data.get("isHigh")),
                 is_low=_boolean(data.get("isLow")),
             )
-        return cls(" ".join(filter(None, names)), measurement, activation, serial)
+        rules = _dict(connection.get("alarmRules"))
+        device = _dict(connection.get("patientDevice"))
+        version = device.get("v")
+        return cls(
+            " ".join(filter(None, names)),
+            measurement,
+            activation,
+            serial,
+            target_low=_threshold(connection.get("targetLow")),
+            target_high=_threshold(connection.get("targetHigh")),
+            alarm_low=_threshold(_dict(rules.get("l")).get("th")),
+            alarm_high=_threshold(_dict(rules.get("h")).get("th")),
+            urgent_low=_threshold(_dict(rules.get("f")).get("th")),
+            app_version=version if isinstance(version, str) and version else None,
+            alarm_active=connection["glucoseAlarm"] is not None
+            if "glucoseAlarm" in connection
+            else None,
+        )
+
+
+@dataclass(frozen=True)
+class Reading:
+    """One timestamped value from the graph or logbook."""
+
+    timestamp: datetime
+    glucose: float
+
+
+@dataclass(frozen=True)
+class PatientDetails:
+    """Recent history that the connection list does not contain."""
+
+    history: list[Reading]
+    active_sensors: int | None
+
+    @classmethod
+    def from_graph(cls, data: dict) -> "PatientDetails":
+        """Normalize a graph response, ignoring malformed points."""
+        sensors = data.get("activeSensors")
+        history = data.get("graphData")
+        return cls(
+            readings(history if isinstance(history, list) else []),
+            len(sensors) if isinstance(sensors, list) else None,
+        )
+
+
+def readings(items: list) -> list[Reading]:
+    """Return the usable readings of a list in chronological order."""
+    result = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        glucose = _number(item.get("ValueInMgPerDl"))
+        timestamp = _timestamp(item)
+        if glucose is not None and glucose > 0 and timestamp is not None:
+            result.append(Reading(timestamp, glucose))
+    return sorted(result, key=lambda reading: reading.timestamp)
+
+
+def _dict(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _threshold(value: object) -> float | None:
+    """Return a positive mg/dL threshold; the API uses 0 for unset values."""
+    number = _number(value)
+    return number if number is not None and number > 0 else None
 
 
 def _number(value: object) -> float | None:

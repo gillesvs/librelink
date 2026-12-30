@@ -8,6 +8,7 @@ from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
 from .coordinator import LibreLinkDataUpdateCoordinator
+from .history import GlucoseHistory
 
 
 class PatientPool:
@@ -17,6 +18,7 @@ class PatientPool:
         self.hass = hass
         self._store = Store(hass, 1, f"{DOMAIN}.lifetimes")
         self.preferences = {}
+        self.history = GlucoseHistory(hass)
         self._sources: dict[str, str] = {}
         self._coordinators: dict[str, LibreLinkDataUpdateCoordinator] = {}
         self._owners: dict[str, str] = {}
@@ -26,6 +28,19 @@ class PatientPool:
     async def async_load(self):
         """Restore lifetime choices across restarts and account handovers."""
         self.preferences = await self._store.async_load() or {}
+        await self.history.async_load()
+
+    async def async_forget(self, patient_id: str) -> None:
+        """Erase the settings and history of a patient removed by the user."""
+        self.preferences.pop(patient_id, None)
+        await self._store.async_save(self.preferences)
+        await self.history.async_forget(patient_id)
+
+    async def async_clear(self) -> None:
+        """Erase all stored data after the last account has been removed."""
+        self.preferences.clear()
+        await self._store.async_remove()
+        await self.history.async_clear()
 
     @callback
     def async_set_preference(self, patient_id, key, value):
@@ -76,6 +91,10 @@ class PatientPool:
             if owner != entry_id
         }
         self._async_discover()
+
+    def owner(self, patient_id: str) -> LibreLinkDataUpdateCoordinator | None:
+        """Return the account whose entry holds this patient's entities."""
+        return self._coordinators.get(self._owners.get(patient_id, ""))
 
     def source(self, patient_id: str) -> LibreLinkDataUpdateCoordinator | None:
         """Return the account currently providing this patient's readings."""

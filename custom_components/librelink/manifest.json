@@ -1,11 +1,21 @@
 {
   "domain": "librelink",
   "name": "LibreLink",
-  "codeowners": ["@gillesvs"],
+  "after_dependencies": [
+    "frontend",
+    "recorder"
+  ],
+  "codeowners": [
+    "@gillesvs"
+  ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "http",
+    "websocket_api"
+  ],
   "documentation": "https://github.com/gillesvs/librelink",
+  "integration_type": "hub",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/gillesvs/librelink/issues",
-  "version": "1.5.0"
+  "version": "1.6.0"
 }

@@ -1,7 +1,9 @@
 """Data update coordinator for LibreLink."""
 
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
@@ -16,8 +18,15 @@ from .api import (
     LibreLinkApiCommunicationError,
     LibreLinkApiError,
 )
-from .const import DOMAIN, LOGGER, REFRESH_RATE_MIN
-from .models import Patient
+from .const import (
+    DOMAIN,
+    GRAPH_REFRESH_SECONDS,
+    LOGBOOK_REFRESH_SECONDS,
+    LOGGER,
+    REFRESH_RATE_MIN,
+)
+from .history import GlucoseHistory
+from .models import Patient, PatientDetails, Reading
 
 type LibreLinkConfigEntry = ConfigEntry[LibreLinkDataUpdateCoordinator]
 
@@ -30,8 +39,13 @@ class LibreLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Patient]]):
         hass: HomeAssistant,
         client: LibreLinkApiClient,
         entry: LibreLinkConfigEntry,
+        history: GlucoseHistory,
     ) -> None:
         """Initialize the coordinator."""
+        self.history = history
+        self.details: dict[str, PatientDetails] = {}
+        self.logbooks: dict[str, list[Reading]] = {}
+        self._due: dict[tuple[str, str], float] = {}
         self.client = client
         self.last_sync: datetime | None = None
         super().__init__(
@@ -85,4 +99,48 @@ class LibreLinkDataUpdateCoordinator(DataUpdateCoordinator[dict[str, Patient]]):
             ):
                 patients[patient_id] = replace(patient, measurement=last)
         self.last_sync = now
+        for patient_id, patient in patients.items():
+            await self.history.async_import_recorder(patient_id)
+            live = None
+            if (
+                (current := patient.measurement) is not None
+                and current.timestamp is not None
+                and current.glucose is not None
+                and current.age(now) is not None
+            ):
+                live = Reading(current.timestamp, current.glucose)
+                self.history.record(patient_id, live)
+            await self._async_update_secondary(patient_id, live)
         return patients
+
+    async def _async_update_secondary(
+        self, patient_id: str, live: Reading | None
+    ) -> None:
+        """Refresh the graph and logbook without affecting the live reading."""
+
+        def graph(details: PatientDetails) -> None:
+            self.details[patient_id] = details
+            # The live reading closes the gap after the last graph point.
+            points = [*details.history, live] if live else details.history
+            self.history.backfill(patient_id, points)
+
+        def logbook(events: list[Reading]) -> None:
+            self.logbooks[patient_id] = events
+
+        sources: tuple[tuple[str, int, Callable, Callable], ...] = (
+            ("graph", GRAPH_REFRESH_SECONDS, self.client.async_get_details, graph),
+            (
+                "logbook",
+                LOGBOOK_REFRESH_SECONDS,
+                self.client.async_get_logbook,
+                logbook,
+            ),
+        )
+        for kind, interval, fetch, store in sources:
+            if self._due.get((patient_id, kind), 0) > monotonic():
+                continue
+            self._due[patient_id, kind] = monotonic() + interval
+            try:
+                store(await fetch(patient_id))
+            except LibreLinkApiError as err:
+                LOGGER.debug("LibreLinkUp %s unavailable: %s", kind, err)
