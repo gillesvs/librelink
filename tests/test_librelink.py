@@ -185,6 +185,50 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             await client.async_get_data()
         self.assertEqual(client.client_version, CLIENT_VERSIONS[0])
 
+    async def test_newest_version_is_tried_again_after_older_one_stops(self):
+        refuse = {
+            "forbidden": lambda: web.Response(status=403),
+            "unreadable": lambda: web.Response(text="x", content_type="text/html"),
+        }
+        for name, answer in refuse.items():
+            with self.subTest(refusal=name):
+                client = LibreLinkApiClient(
+                    self.username, PASSWORD, self.base_url, self.session
+                )
+                self.refused_versions = {CLIENT_VERSIONS[0]: answer}
+                await client.async_get_data()
+                self.assertEqual(client.client_version, CLIENT_VERSIONS[1])
+                self.refused_versions = {CLIENT_VERSIONS[1]: answer}
+                self.token = "expired"
+                with self.assertRaises(LibreLinkApiError):
+                    await client.async_get_data()
+                with patch(
+                    "custom_components.librelink.api.monotonic",
+                    return_value=monotonic() + 61,
+                ):
+                    await client.async_get_data()
+                self.assertEqual(client.client_version, CLIENT_VERSIONS[0])
+
+    async def test_maintenance_page_pauses_requests(self):
+        await self.client.async_get_data()
+        before = self.login_count
+        self.refused_versions = dict.fromkeys(
+            CLIENT_VERSIONS,
+            lambda: web.Response(text="<html></html>", content_type="text/html"),
+        )
+        self.token = "expired"
+        for _ in range(5):
+            with self.assertRaises(LibreLinkApiError):
+                await self.client.async_get_data()
+        self.assertLessEqual(self.login_count - before, 4)
+        self.refused_versions = {}
+        with patch(
+            "custom_components.librelink.api.monotonic",
+            return_value=monotonic() + 61,
+        ):
+            await self.client.async_get_data()
+        self.assertEqual(self.client.client_version, CLIENT_VERSIONS[0])
+
     async def test_short_lived_ticket_is_renewed_before_it_expires(self):
         self.expires = time() + 60
         self.connection_response = {"status": 0, "data": []}

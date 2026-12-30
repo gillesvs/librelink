@@ -100,16 +100,24 @@ class LibreLinkApiClient:
                 self._ticket = None
             try:
                 response = await self._async_connections_with_login()
-            except LibreLinkApiFormatError:
+            except LibreLinkApiFormatError as err:
                 if self._version + 1 >= len(CLIENT_VERSIONS):
-                    raise
+                    # Start again from the newest version at the next attempt.
+                    self._version = 0
+                    self._ticket = None
+                    raise self._defer(str(err)) from err
                 self._version += 1
                 LOGGER.debug("Retrying LibreLinkUp as version %s", self.client_version)
                 self._ticket = None
                 try:
                     response = await self._async_connections_with_login()
+                except LibreLinkApiFormatError as err:
+                    # Neither version is readable, as during maintenance. Pause so
+                    # that repeated logins do not lock the account.
+                    self._version = 0
+                    self._ticket = None
+                    raise self._defer(str(err)) from err
                 except LibreLinkApiError:
-                    # Neither version works: start again from the newest one.
                     self._version = 0
                     self._ticket = None
                     raise
@@ -249,7 +257,7 @@ class LibreLinkApiClient:
                 raise
             else:
                 return
-        self._version = initial
+        self._version = 0
         raise first_error
 
     async def _async_login_as_current_version(self) -> None:
