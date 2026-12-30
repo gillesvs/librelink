@@ -143,4 +143,8 @@ LibreLink identifies itself as LibreLinkUp **5.0.1**. If the server refuses that
 | Card missing or "Custom element doesn't exist" | Restart Home Assistant, then clear the browser or app cache |
 | Statistics unknown | Check **Data captured 14 d**: 70 % is needed |
 
-[Report a problem](https://github.com/gillesvs/librelink/issues) · [Contribute](CONTRIBUTING.md) · [Support the project](https://www.buymeacoffee.com/roan7dxbbb)
+[Report a problem](https://github.com/gillesvs/librelink/issues) · [Contribute](CONTRIBUTING.md)
+
+<a href="https://www.buymeacoffee.com/roan7dxbbb"><img src="https://cdn.buymeacoffee.com/buttons/default-orange.png" alt="Buy Me a Coffee" width="174" height="41"></a>
+
+[Support this project](https://www.buymeacoffee.com/roan7dxbbb)
