@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_PASSWORD, CONF_UNIT_OF_MEASUREMENT, CONF_USERNAME
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.util import slugify
 
 from .api import (
     LibreLinkApiAccessError,
@@ -20,7 +23,10 @@ from .api import (
 )
 from .const import (
     BASE_URL_LIST,
+    CONF_ALIASES,
+    CONF_HIDE_IDENTITY,
     CONF_MAX_READING_AGE,
+    CONF_RENAME_ENTITIES,
     COUNTRY,
     COUNTRY_LIST,
     DEFAULT_MAX_READING_AGE,
@@ -32,6 +38,7 @@ from .const import (
     MIN_READING_AGE,
     MMOL_L,
 )
+from .privacy import display_name
 
 _PASSWORD_SCHEMA = selector.TextSelector(
     selector.TextSelectorConfig(type=selector.TextSelectorType.PASSWORD)
@@ -46,6 +53,7 @@ _SETTINGS = {
     vol.Required(CONF_MAX_READING_AGE, default=DEFAULT_MAX_READING_AGE): vol.All(
         vol.Coerce(int), vol.Range(min=MIN_READING_AGE, max=MAX_READING_AGE)
     ),
+    vol.Required(CONF_HIDE_IDENTITY, default=False): selector.BooleanSelector(),
 }
 
 
@@ -53,6 +61,15 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     """Configure a LibreLinkUp account."""
 
     VERSION = 1
+
+    def __init__(self) -> None:
+        """Prepare the optional pseudonym step."""
+        self._data: dict = {}
+        self._patients: dict[str, str] = {}
+        self._aliases: dict[str, str] = {}
+        self._chosen: dict[str, str] = {}
+        self._account_id: str | None = None
+        self._rename = False
 
     async def async_step_user(self, user_input: dict | None = None):
         """Validate the account before creating an entry."""
@@ -70,6 +87,9 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                 self._abort_if_unique_id_configured()
                 if self._async_duplicate(account_id, user_input[CONF_USERNAME]):
                     return self.async_abort(reason="already_configured")
+                self._data = user_input
+                if user_input[CONF_HIDE_IDENTITY] and self._patients:
+                    return await self.async_step_alias()
                 return self.async_create_entry(title="LibreLinkUp", data=user_input)
 
         return self.async_show_form(
@@ -97,8 +117,14 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         entry = self._get_reconfigure_entry()
         errors = {}
         if user_input is not None:
+            self._rename = user_input.pop(CONF_RENAME_ENTITIES, False)
             data = {**entry.data, **user_input}
             account_id = entry.unique_id
+            if entry.state is config_entries.ConfigEntryState.LOADED:
+                self._patients = {
+                    patient_id: patient.name
+                    for patient_id, patient in (entry.runtime_data.data or {}).items()
+                }
             if data.get(COUNTRY) != entry.data.get(COUNTRY) or account_id is None:
                 account_id, error = await self._async_validate(data)
                 if error:
@@ -126,13 +152,23 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
                                     ],
                                 },
                             )
-                return self.async_update_reload_and_abort(
-                    entry, data=data, unique_id=account_id
-                )
+                self._data = data
+                self._account_id = account_id
+                self._aliases = dict(entry.data.get(CONF_ALIASES, {}))
+                if data.get(CONF_HIDE_IDENTITY) and self._patients:
+                    return await self.async_step_alias()
+                return self._async_finish_reconfigure()
         return self.async_show_form(
             step_id="reconfigure",
             data_schema=self.add_suggested_values_to_schema(
-                vol.Schema(_SETTINGS),
+                vol.Schema(
+                    {
+                        **_SETTINGS,
+                        vol.Required(
+                            CONF_RENAME_ENTITIES, default=False
+                        ): selector.BooleanSelector(),
+                    }
+                ),
                 {
                     key: value
                     for key, value in (user_input or entry.data).items()
@@ -141,6 +177,73 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             ),
             errors=errors,
         )
+
+    async def async_step_alias(self, user_input: dict | None = None):
+        """Choose one pseudonym per patient before any entity is created."""
+        chosen = self._chosen
+        pending = [key for key in self._patients if key not in chosen]
+        errors = {}
+        if user_input is not None:
+            alias = user_input["alias"].strip()
+            if not alias:
+                errors["alias"] = "alias_empty"
+            elif alias.casefold() in (value.casefold() for value in chosen.values()):
+                errors["alias"] = "alias_used"
+            else:
+                chosen[pending.pop(0)] = alias
+        if not pending:
+            # Keep the pseudonyms of patients who are temporarily not shared.
+            self._data = {**self._data, CONF_ALIASES: {**self._aliases, **chosen}}
+            if self.source == config_entries.SOURCE_RECONFIGURE:
+                return self._async_finish_reconfigure()
+            return self.async_create_entry(title="LibreLinkUp", data=self._data)
+        number = len(chosen) + 1
+        return self.async_show_form(
+            step_id="alias",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema({vol.Required("alias"): selector.TextSelector()}),
+                user_input
+                if errors
+                else {"alias": self._aliases.get(pending[0], f"Patient {number}")},
+            ),
+            description_placeholders={
+                "patient": self._patients[pending[0]] or "LibreLink",
+                "number": str(number),
+                "total": str(len(self._patients)),
+            },
+            errors=errors,
+        )
+
+    def _async_finish_reconfigure(self):
+        """Save the settings and reload the account."""
+        entry = self._get_reconfigure_entry()
+        if self._rename:
+            self._async_rename_entities(entry)
+        return self.async_update_reload_and_abort(
+            entry, data=self._data, unique_id=self._account_id
+        )
+
+    def _async_rename_entities(self, entry) -> None:
+        """Replace the previous patient name at the start of entity IDs."""
+        registry = er.async_get(self.hass)
+        updated = SimpleNamespace(data=self._data)
+        for entity in er.async_entries_for_config_entry(registry, entry.entry_id):
+            for patient_id, name in self._patients.items():
+                if not entity.unique_id.startswith(f"{patient_id}_"):
+                    continue
+                wanted = slugify(display_name(updated, patient_id, name))
+                object_id = entity.entity_id.partition(".")[2]
+                for previous in {display_name(entry, patient_id, name), name}:
+                    old = slugify(previous) if previous else ""
+                    if old and old != wanted and f"{object_id}_".startswith(f"{old}_"):
+                        registry.async_update_entity(
+                            entity.entity_id,
+                            new_entity_id=registry.async_get_available_entity_id(
+                                entity.domain, wanted + object_id.removeprefix(old)
+                            ),
+                        )
+                        break
+                break
 
     async def async_step_reauth(self, entry_data: dict):
         """Start reauthentication after a rejected login."""
@@ -202,7 +305,7 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             session=async_get_clientsession(self.hass),
         )
         try:
-            await client.async_get_data()
+            patients = await client.async_get_data()
         except LibreLinkApiAccountActionError:
             return None, "account_action"
         except LibreLinkApiAuthenticationError:
@@ -216,4 +319,5 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
         except LibreLinkApiError as err:
             LOGGER.debug("LibreLinkUp validation failed: %s", err)
             return None, "unknown"
+        self._patients = {key: patient.name for key, patient in patients.items()}
         return client.account_id, None

@@ -12,6 +12,7 @@ from homeassistant.util.dt import utcnow
 from .const import ATTRIBUTION, DOMAIN, NAME, VERSION
 from .coordinator import LibreLinkDataUpdateCoordinator
 from .models import Measurement, Patient
+from .privacy import display_name, hides_identity
 
 
 class LibreLinkDevice(Entity):
@@ -30,14 +31,19 @@ class LibreLinkDevice(Entity):
         max_age: int,
     ) -> None:
         self._pool = coordinator.hass.data[DOMAIN]
+        self._hides_identity = hides_identity(coordinator.config_entry)
         self.patient_id = patient_id
         self.key = key
         self._max_age = timedelta(minutes=max_age)
         self._attr_unique_id = f"{patient_id}_{key}"
-        self._attr_name = name
+        # An explicit None would hide the name supplied by the translations.
+        if name is not None:
+            self._attr_name = name
         self._attr_device_info = DeviceInfo(
             identifiers={(DOMAIN, patient_id)},
-            name=coordinator.data[patient_id].name or NAME,
+            name=display_name(
+                coordinator.config_entry, patient_id, coordinator.data[patient_id].name
+            ),
             model=NAME,
             sw_version=VERSION,
             manufacturer=NAME,

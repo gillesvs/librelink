@@ -25,9 +25,10 @@ async def async_setup_entry(
                 LibreLinkBinarySensor(coordinator, patient_id, key, name, max_age)
                 for patient_id in patient_ids
                 for key, name in (
-                    ("isHigh", "Is High"),
-                    ("isLow", "Is Low"),
+                    ("isHigh", None),
+                    ("isLow", None),
                     ("reading_stale", None),
+                    ("alarm", None),
                 )
             ]
         )
@@ -40,8 +41,10 @@ class LibreLinkBinarySensor(LibreLinkDevice, BinarySensorEntity):
 
     def __init__(self, coordinator, patient_id, key, name, max_age):
         super().__init__(coordinator, patient_id, key, name, max_age)
-        if key == "reading_stale":
+        if key in ("reading_stale", "alarm"):
             self._attr_translation_key = key
+        else:
+            self._attr_translation_key = "is_high" if key == "isHigh" else "is_low"
 
     @property
     def available(self) -> bool:
@@ -56,6 +59,8 @@ class LibreLinkBinarySensor(LibreLinkDevice, BinarySensorEntity):
         if self.key == "reading_stale":
             age = self.measurement_age
             return age > self._max_age if age is not None else None
+        if self.key == "alarm":
+            return patient.alarm_active if (patient := self.patient) else None
         if (reading := self.measurement) is not None:
             return reading.is_high if self.key == "isHigh" else reading.is_low
         return None

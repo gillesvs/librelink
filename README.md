@@ -1,72 +1,146 @@
 # LibreLink for Home Assistant
 
-LibreLink creates a Home Assistant device for each patient shared with your LibreLinkUp account. Use it to display glucose readings, track their age, and schedule sensor replacement reminders.
+**English** · [Français](README.fr.md) · [Deutsch](README.de.md)
+
+LibreLink brings the glucose readings shared with your LibreLinkUp account into Home Assistant. It creates one device per patient, keeps 90 days of history for statistics, and includes five dashboard cards.
+
+<img src="docs/images/day-en.png" alt="LibreLink card, Day tab" width="380"> <img src="docs/images/weeks-en.png" alt="LibreLink weeks card" width="380">
+
+> [!IMPORTANT]
+> LibreLink is an independent project, not a medical device, and it uses an undocumented API that can change or stop. Do not make treatment decisions from it. Keep the alarms of the official app switched on.
 
 ## Connect your account
 
-1. Open the LibreLinkUp app with the account that follows the patient. Accept the sharing invitation and complete any email verification or account agreements. Check that you can see the patient’s readings.
-2. On Home Assistant **2026.6.0 or later**, download **LibreLink** from HACS and restart Home Assistant. For updates, use the same HACS entry and restart.
-3. Go to **Settings → Devices & services → Add integration → LibreLink**. Enter your LibreLinkUp email and password, choose your region, glucose unit and maximum reading age. Use **Global** if you are unsure of the region.
-4. Open the patient device under the integration to see its entities and configuration. Newly shared patients appear automatically. If two accounts follow the same patient, the integration shares one set of entities between them.
+1. In the LibreLinkUp app, sign in with the account that **follows** the patient. Accept the invitation and any terms, and check that you can see readings.
+2. On Home Assistant **2026.6.0 or later**, download **LibreLink** from HACS and restart.
+3. Go to **Settings → Devices & services → Add integration → LibreLink**. Enter the email and password, and choose the region (**Global** if unsure), the unit and the maximum reading age.
+4. To keep names out of Home Assistant, turn on **Hide patient identity** (see [Privacy](#privacy)).
 
-Use **Reconfigure** on the integration entry to change region, units or maximum reading age. Units can be **mg/dL** or **mmol/L**. The age limit is 2–120 minutes and defaults to 15. Home Assistant renews sessions automatically. If it prompts you to reauthenticate, enter your updated password on the existing entry to retain entity IDs and history.
+Newly shared patients appear automatically. If two accounts follow the same patient, only one set of entities is created. Use **Reconfigure** on the integration to change any of these settings later.
 
-## Read the patient dashboard
+## Dashboard cards
 
-LibreLink normally checks for new data every minute. A successful check can return the same reading.
+The cards come with the integration: there is nothing else to download and no resource to declare. After the restart, reload your browser, edit a dashboard, choose **Add card** and search for **LibreLink**.
+
+| Card | Type | Shows |
+| --- | --- | --- |
+| LibreLink | `custom:librelink-card` | Current glucose with Day, Weeks and 14-day tabs |
+| Compact | `custom:librelink-compact-card` | Current glucose, trend and the last hours |
+| Day | `custom:librelink-day-card` | Last 24 hours, time in range, average, sensor age |
+| Weeks | `custom:librelink-weeks-card` | Four weeks compared, and the median day against the week before |
+| 14-day report | `custom:librelink-report-card` | Glucose profile, targets, estimated HbA1c and each day |
+
+<img src="docs/images/report-en.png" alt="LibreLink 14-day report card" width="780">
+
+Every card has a visual editor. In YAML:
+
+```yaml
+type: custom:librelink-card
+entity: sensor.camille_glucose_measurement
+title: Camille        # optional
+view: day             # optional, full card only: day, weeks or report
+show_sensor: true     # optional, full and day cards
+```
+
+The compact card also accepts `hours` (1 to 24, default 4). Move a finger or the mouse over the curve, or use the arrow keys, to read a value. Cards follow your theme, your unit and your language (English, French, German). A theme can change the colours with `librelink-very-low-color`, `librelink-low-color`, `librelink-in-range-color`, `librelink-high-color` and `librelink-very-high-color`.
+
+The screenshots use invented data.
+
+## Phone widgets
+
+The Home Assistant app can show LibreLink entities on the home screen. Phones limit how often widgets refresh, so **always display the time of the reading** and never rely on a widget for an alert.
+
+**Android**, [Template widget](https://companion.home-assistant.io/docs/integrations/android-widgets). Replace `camille`:
+
+```jinja
+{% set p = 'sensor.camille_' %}
+{% set arrow = {'falling_fast': '↓', 'falling': '↘', 'stable': '→', 'rising': '↗', 'rising_fast': '↑'} %}
+<b>{{ states(p ~ 'glucose_measurement', with_unit=True) if has_value(p ~ 'glucose_measurement') else '–' }}
+{{ arrow.get(states(p ~ 'glucose_trend'), '') }}</b><br>
+{{ as_timestamp(states(p ~ 'last_measurement'), 0) | timestamp_custom('%H:%M') }}
+```
+
+**iPhone and iPad**, [Details or Custom widget](https://companion.home-assistant.io/docs/integrations/ios-widgets): choose the glucose, trend and last measurement entities, or paste the template above without its `<b>` and `<br>` tags.
+
+## Entities
+
+Entity IDs follow the language of Home Assistant when they are created.
+
+**Current reading**
 
 | Entity | What it shows |
 | --- | --- |
-| Glucose Measurement | The latest fresh glucose value in your selected unit. Home Assistant can record long-term statistics for this sensor. |
-| Trend | Direction and rate of change as a label and arrow. |
-| Is High / Is Low | The high and low flags supplied with the reading. |
-| Last measurement / Minutes since update | The timestamp and age of the patient’s most recent reading. |
-| Reading stale | Turns on when a reading exceeds your age limit. Without a usable timestamp its state is unknown. |
-| Last successful sync | The time the account supplying this patient last fetched data successfully. Compare this with Last measurement when investigating a delay. |
-| Active Sensor | Days since activation. Its attributes include activation date and serial number when supplied. |
-| Expected sensor end | Estimated replacement time calculated from sensor activation and the lifetime you select below. |
+| Glucose Measurement | Latest glucose, in your unit |
+| Glucose trend | Falling fast, falling, stable, rising or rising fast |
+| Trend | The same as English text, kept for existing automations |
+| Glucose range | Very low, low, in range, high or very high |
+| Change over 15 minutes | Difference from the value 15 minutes earlier |
+| Is High / Is Low | Flags supplied by LibreLinkUp |
+| Alarm reported | LibreLinkUp reports an active glucose alarm |
+| Reading stale | The reading is older than your limit |
+| Last measurement / Minutes since update | Time and age of the reading |
+| Last successful sync | Last successful contact with LibreLinkUp |
 
-When a reading ages out, glucose, trend and high/low flags become unavailable. A failed connection also makes current readings unavailable. For automations, handle unavailable and unknown states explicitly. Continue using the LibreLinkUp app for alerts that require fresh readings.
+When a reading is too old, the glucose, trend, range and flags become unavailable. Handle `unavailable` and `unknown` in your automations.
 
-## Set a patient’s sensor lifetime
+**Statistics**: average and time in range over 24 hours; average, time in, below and above range, variability, estimated HbA1c (GMI) and data captured over 14 days.
 
-Open **Settings → Devices & services → LibreLink → Devices**, select the patient and find **Configuration**. Under **Expected sensor lifetime**, choose **14 days**, **15 days**, or **Custom** according to the sensor you use. For Custom, enter a whole number from 1 to 365 in **Custom lifetime**. The custom field starts at 14 days. Choose **Unspecified** (the default) to disable the estimate.
+**Settings from the patient's app**: target range, low and high alarm thresholds, urgent low threshold.
 
-Each patient has a separate setting. For example, two people sharing the same account can use 14 and 15 days respectively. **Expected sensor end** stays unknown until both the lifetime and activation time are available. When LibreLinkUp reports a replacement’s activation time, the estimate moves automatically. Check the lifetime setting if the replacement has a different wear duration. Passing the estimate leaves fresh measurements visible.
+**Sensor**: age and expected end.
 
-## Schedule a replacement reminder
+**You fill in**: sensor lifetime, laboratory HbA1c and its date.
 
-1. In **Settings → Automations & scenes → Blueprints → Import blueprint**, paste the [replacement reminder blueprint URL](https://github.com/gillesvs/librelink/blob/main/blueprints/automation/replacement-reminder.yaml).
-2. Create an automation from the blueprint. Select the patient’s **Expected sensor end** entity, choose the lead time and configure a notification action with your destination and message.
-3. Save and enable the automation before the reminder time. For a sensor expected to end on Friday at 09:00, a 24-hour reminder runs Thursday at 09:00. An unknown estimate cannot schedule a reminder. Create another automation for each additional patient.
+**Disabled by default**: last logbook event and uploading app version.
 
-To alert on interrupted readings instead, create a state-triggered automation for the patient’s **Reading stale** binary sensor turning on.
+## How statistics are calculated
 
-## Graph glucose readings
+| Figure | Method |
+| --- | --- |
+| Time in range | Share of measured time between 70 and 180 mg/dL (3.9–10.0 mmol/L) |
+| Targets in the report | Over 70 % in range, under 4 % below 70, under 1 % below 54, under 25 % above 180, under 5 % above 250 mg/dL |
+| Variability (CV) | Standard deviation divided by the average; target 36 % or less |
+| Estimated HbA1c (GMI) | 3.31 + 0.02392 × average glucose in mg/dL, over 14 days |
 
-Install **apexcharts-card** through HACS. In your dashboard editor add a **Manual** card, paste the example, and replace the entity ID with the patient’s Glucose Measurement entity. The line leaves gaps where glucose was unavailable.
+Ranges and targets come from the [international consensus on time in range](https://pmc.ncbi.nlm.nih.gov/articles/PMC6973648). They suit most adults with diabetes, but not pregnancy, and your care team may set others. The GMI formula comes from [Bergenstal et al., 2018](https://pmc.ncbi.nlm.nih.gov/articles/PMC6196826/). GMI can differ from a laboratory HbA1c, which it does not replace: enter your laboratory result on the patient device to see both in the report.
 
-```yaml
-type: custom:apexcharts-card
-graph_span: 24h
-series:
-  - entity: sensor.example_patient_glucose_measurement
-    type: line
-    curve: straight
-    fill_raw: 'null'
-    extend_to: false
-```
+A period needs at least **70 % of its data** before its statistics are published. LibreLink starts with the readings Home Assistant has already recorded (10 days by default) and the last 12 hours supplied by LibreLinkUp, then keeps 90 days itself. The weekly comparison therefore fills in over the first weeks.
 
-If you use **mini-graph-card**, copy the [alternative card example](custom_components/librelink/mini-graph-glucose.yml) into a manual dashboard card. Adjust its entity ID and example thresholds to match your glucose unit.
+## Privacy
+
+With **Hide patient identity** turned on, you choose a pseudonym for each patient. Home Assistant then shows it in device names, entities and cards, and the patient ID, name and sensor serial number leave the attributes. A patient shared later gets a neutral name such as *Patient 3F2A* until you choose one with **Reconfigure**.
+
+On an existing installation, entity IDs may still contain the name. Tick **Rename entity IDs to match** when you reconfigure: Home Assistant keeps their history, but you must update dashboards and automations. Attributes already recorded disappear when the recorder purges them.
+
+The email, password and LibreLinkUp's internal patient ID stay in Home Assistant's private storage because the connection needs them. Readings and statistics never leave your installation. Cards only show patients whose glucose entity the user may read. **Download diagnostics** contains no name, credential or reading, so you can attach it to an issue.
+
+To erase a patient who no longer shares readings, delete their device. Removing the last LibreLink account erases the whole history kept by the integration.
+
+## Sensor lifetime and replacement reminder
+
+On the patient device, set **Expected sensor lifetime** to 14 days, 15 days or Custom. **Expected sensor end** is then calculated from the activation date.
+
+To be reminded, import the [replacement reminder blueprint](https://github.com/gillesvs/librelink/blob/main/blueprints/automation/replacement-reminder.yaml) in **Settings → Automations & scenes → Blueprints**, create an automation, and choose the expected end entity, the lead time and your notification.
+
+## LibreLinkUp version
+
+LibreLink identifies itself as LibreLinkUp **5.0.1**. If the server refuses that version or sends an unreadable answer, it falls back to 4.17.0 by itself. The diagnostics show the version in use. Sessions, which now last about an hour, are renewed automatically. If Abbott asks you to accept new terms, open the LibreLinkUp app and accept them there: LibreLink never does so for you.
+
+## Upgrade from 1.5
+
+- Six entities had no name of their own in 1.5.0. They are now named. If their IDs still look like `sensor.jane_doe_2`, open the device, then **⋮ → Recreate entity IDs**.
+- The existing **Trend** entity keeps its English states. Prefer **Glucose trend** for new automations.
 
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
-| Account connects but no devices appear | Open **Settings → System → Repairs**. Accept the patient invitation in LibreLinkUp and check that the patient appears in the app. |
-| Login succeeds but access to readings is denied | Sign in to LibreLinkUp with the same follower account and check its shared readings and pending account steps. |
-| Region is unrecognised | Try Global. If the redirect remains unsupported, report your region and the error message. |
-| Sync advances but glucose stays unchanged | Compare Last measurement and Reading stale. The upstream service may still be returning an older sample. |
-| Expected end is unknown or a reminder is missing | Check the lifetime selection, Active Sensor’s activation date, the timestamp entity selected in the automation and whether the reminder time is still in the future. |
+| No device appears | **Settings → System → Repairs**, then accept the patient's invitation in LibreLinkUp |
+| Access denied or account step required | Open LibreLinkUp with the same account, accept any terms, check the shared readings |
+| Region not recognised | Choose Global. If it still fails, report the region and the message |
+| Sync advances but glucose does not change | Compare **Last measurement** and **Reading stale**: LibreLinkUp may still be sending an older reading |
+| Temporarily locked | Too many sign-ins. LibreLink waits for the delay requested by LibreLinkUp, then tries again |
+| Card missing or "Custom element doesn't exist" | Restart Home Assistant, then clear the browser or app cache |
+| Statistics unknown | Check **Data captured 14 d**: 70 % is needed |
 
-[Report a problem](https://github.com/gillesvs/librelink/issues) · [Contribution guidelines](CONTRIBUTING.md) · [Support the project](https://www.buymeacoffee.com/roan7dxbbb)
+[Report a problem](https://github.com/gillesvs/librelink/issues) · [Contribute](CONTRIBUTING.md) · [Support the project](https://www.buymeacoffee.com/roan7dxbbb)
