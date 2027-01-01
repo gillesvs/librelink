@@ -100,10 +100,11 @@ def profile(
             bins[local_minute(slot) // 30].append(value)
     for values in bins:
         values.sort()
-    return [[_quantile(values, share) for values in bins] for share in quantiles]
+    return [[quantile(values, share) for values in bins] for share in quantiles]
 
 
-def _quantile(values: list[int], share: float) -> float | None:
+def quantile(values: list[int], share: float) -> float | None:
+    """Interpolate a quantile of sorted values."""
     if not values:
         return None
     position = share * (len(values) - 1)

@@ -4,7 +4,7 @@
 
 <img src="docs/images/freestyle-librelink.png" alt="FreeStyle LibreLink app icon" width="88" height="88">
 
-LibreLink brings the glucose readings shared with your LibreLinkUp account into Home Assistant. It creates one device per patient, keeps 90 days of history for statistics, and includes five dashboard cards.
+LibreLink brings the glucose readings shared with your LibreLinkUp account into Home Assistant. It creates one device per patient, keeps 90 days of history for statistics, and includes nine dashboard cards.
 
 <img src="docs/images/day-en.png" alt="LibreLink card, Day tab" width="380"> <img src="docs/images/weeks-en.png" alt="LibreLink weeks card" width="380">
 
@@ -31,6 +31,10 @@ The cards come with the integration: there is nothing else to download and no re
 | Day | `custom:librelink-day-card` | Last 24 hours, time in range, average, sensor age |
 | Weeks | `custom:librelink-weeks-card` | Four weeks compared, and the median day against the week before |
 | 14-day report | `custom:librelink-report-card` | Glucose profile, targets, estimated HbA1c and each day |
+| Intake | `custom:librelink-entry-card` | Record carbohydrates and insulin, converted with your ratio |
+| Ratios | `custom:librelink-ratio-card` | Carbohydrate ratios by time of day, for each patient |
+| Activity | `custom:librelink-activity-card` | Efforts, heart rate and their usual effect on glucose |
+| Temperature | `custom:librelink-temperature-card` | Unusual temperature and the signs that go with it |
 
 <img src="docs/images/report-en.png" alt="LibreLink 14-day report card" width="780">
 
@@ -47,6 +51,74 @@ show_sensor: true     # optional, full and day cards
 The compact card also accepts `hours` (1 to 24, default 4). Move a finger or the mouse over the curve, or use the arrow keys, to read a value. Cards follow your theme, your unit and your language (English, French, German). A theme can change the colours with `librelink-very-low-color`, `librelink-low-color`, `librelink-in-range-color`, `librelink-high-color` and `librelink-very-high-color`.
 
 The screenshots use invented data.
+
+## Carbohydrates, insulin and ratios
+
+<img src="docs/images/intake-en.png" alt="Intake card" width="300"> <img src="docs/images/ratios-en.png" alt="Ratios card" width="300"> <img src="docs/images/history-en.png" alt="Day tab with insulin and carbohydrates" width="300">
+
+1. Add the **LibreLink ratios** card, on a settings view for example. For each patient, create as many time ranges as needed with the value **set by the care team**. Each range ends when the next one starts, so the 24 hours are always covered. LibreLink suggests no ratio.
+2. Add the **LibreLink intake** card. The time is the current one; change it if needed. A time later than now means yesterday.
+3. Type the carbohydrates or the insulin: the other value is calculated with the ratio for that time. Correct it by hand if you wish, the first value no longer moves. You can also fill in one field only.
+
+> [!WARNING]
+> This is a plain conversion. It takes neither current glucose nor insulin still active into account, and it does not recommend a dose.
+
+Long-acting insulin is recorded on its own. Intakes then appear under the curve of the Day and compact cards, and as daily figures in the Weeks and 14-day cards. They are kept for 90 days.
+
+<a id="health-data"></a>
+## Health data from a phone (optional)
+
+LibreLink can compare glucose with the health data that the patient's phone sends to Home Assistant. **If you connect nothing, the existing cards stay exactly as they were.**
+
+<img src="docs/images/activity-en.png" alt="Activity card" width="300"> <img src="docs/images/temperature-en.png" alt="Temperature card" width="300">
+
+**Step 1. Gather the data on the phone.** A watch, band, thermometer or health app must write its data to Apple Health (iPhone) or Health Connect (Android). Check in that app that the heart rate or sleep you expect is really there.
+
+**Step 2. Turn on the sensors in the Home Assistant app**, signed in to this Home Assistant on the **patient's** phone.
+
+*iPhone*
+
+1. Update the Home Assistant app, then open **Settings → Companion app → Sensors → Apple Health Sensors**.
+2. Turn on the sensors in the table below, and allow access when Apple Health asks.
+3. If a sensor stays unavailable, check iOS **Settings → Privacy & Security → Health → Home Assistant**.
+
+*Android*
+
+1. On Android 13 or older, install **Health Connect** first. Android 14 and later include it.
+2. In your health app (Samsung Health, Fitbit, Garmin and so on), turn on sharing with Health Connect.
+3. In the Home Assistant app, open **Settings → Companion app → Manage sensors → Health Connect sensors**. Turn on the sensors below and grant the permissions.
+
+| Data | iPhone sensor | Android sensor | Used for |
+| --- | --- | --- | --- |
+| Heart rate | Heart Rate | Heart rate | Activity |
+| Active calories today | Active Energy | **Total** active calories burned | Activity, recognising efforts |
+| Steps today | Steps (Apple Health) | Daily steps | Activity |
+| Exercise minutes | Exercise Time | not available | Activity, recognising efforts |
+| Sleep | Sleep Duration | Sleep duration | 14-day report |
+| Body temperature | Body Temperature | Body temperature | Temperature (needs a thermometer) |
+| Resting heart rate, respiratory rate, variability, blood oxygen | same names | same names | Temperature |
+
+Sensor names can vary slightly with the app's version and language.
+
+**Step 3. Connect the phone to LibreLink.**
+
+1. Go to **Settings → Devices & services → LibreLink → Configure**.
+2. Choose the patient, then the phone. LibreLink finds the sensors.
+3. Check the list and submit. You can replace any of them, for example with a connected thermometer.
+
+Collection is then automatic, and starts with what Home Assistant has already recorded (10 days by default). Add the **LibreLink activity** and **LibreLink temperature** cards to your dashboard. Sleep joins the 14-day report by itself.
+
+<img src="docs/images/sleep-en.png" alt="14-day report with sleep" width="780">
+
+**How often?** An Android phone sends its sensors about every 15 minutes. An iPhone sends them when Apple Health receives new data, but cannot read it while locked, so values may arrive later.
+
+**How are results obtained?**
+
+- **Efforts.** The Home Assistant app does not send workouts. LibreLink recognises an effort of at least 20 minutes from 4 kcal burned a minute, from Apple Health exercise minutes, or from a heart rate 45 bpm above resting. Brisk housework can therefore count. The usual effect appears after 5 efforts.
+- **Sleep.** A night counts for the day you wake up. The 14-day comparison needs at least 3 nights under 6 h 30 and 3 longer ones. It shows a link, not a cause.
+- **Unusual values.** Each sign is compared with the person's own median over 28 days, after 7 days of data. Until then, temperature uses a general reference of 36.1–37.2 °C. The card makes no diagnosis.
+
+**To stop**, open **Configure** again, leave the phone empty and clear every field. The data collected by LibreLink is erased.
 
 ## Phone widgets
 
@@ -114,7 +186,7 @@ With **Hide patient identity** turned on, you choose a pseudonym for each patien
 
 On an existing installation, entity IDs may still contain the name. Tick **Rename entity IDs to match** when you reconfigure: Home Assistant keeps their history, but you must update dashboards and automations. Attributes already recorded disappear when the recorder purges them.
 
-The email, password and LibreLinkUp's internal patient ID stay in Home Assistant's private storage because the connection needs them. Readings and statistics never leave your installation. Cards only show patients whose glucose entity the user may read. **Download diagnostics** contains no name, credential or reading, so you can attach it to an issue.
+The email, password and LibreLinkUp's internal patient ID stay in Home Assistant's private storage because the connection needs them. Readings, intakes, health data and statistics never leave your installation. Health data is kept for 42 days, and only for the sensors you chose. Cards only show patients whose glucose entity the user may read. **Download diagnostics** contains no name, credential or reading, so you can attach it to an issue.
 
 To erase a patient who no longer shares readings, delete their device. Removing the last LibreLink account erases the whole history kept by the integration.
 
@@ -143,6 +215,8 @@ LibreLink identifies itself as LibreLinkUp **5.0.1**. If the server refuses that
 | Sync advances but glucose does not change | Compare **Last measurement** and **Reading stale**: LibreLinkUp may still be sending an older reading |
 | Temporarily locked | Too many sign-ins. LibreLink waits for the delay requested by LibreLinkUp, then tries again |
 | Card missing or "Custom element doesn't exist" | Restart Home Assistant, then clear the browser or app cache |
+| No health sensor on this phone | Turn the sensors on in the Home Assistant app first, and check that they have a value in Home Assistant |
+| Health data missing or late | Open the Home Assistant app on the patient's phone, unlocked. Check that the watch has synchronised |
 | Statistics unknown | Check **Data captured 14 d**: 70 % is needed |
 
 [Report a problem](https://github.com/gillesvs/librelink/issues) · [Contribute](CONTRIBUTING.md)

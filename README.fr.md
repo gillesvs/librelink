@@ -4,7 +4,7 @@
 
 <img src="docs/images/freestyle-librelink.png" alt="Icône de l’application FreeStyle LibreLink" width="88" height="88">
 
-LibreLink affiche dans Home Assistant les glycémies partagées avec votre compte LibreLinkUp. L’intégration crée un appareil par patient, conserve 90 jours d’historique pour les statistiques et fournit cinq cartes de tableau de bord.
+LibreLink affiche dans Home Assistant les glycémies partagées avec votre compte LibreLinkUp. L’intégration crée un appareil par patient, conserve 90 jours d’historique pour les statistiques et fournit neuf cartes de tableau de bord.
 
 <img src="docs/images/day-fr.png" alt="Carte LibreLink, onglet Jour" width="380"> <img src="docs/images/weeks-fr.png" alt="Carte LibreLink semaines" width="380">
 
@@ -31,6 +31,10 @@ Les cartes sont livrées avec l’intégration : rien d’autre à télécharger
 | Jour | `custom:librelink-day-card` | Dernières 24 heures, temps dans la cible, moyenne, âge du capteur |
 | Semaines | `custom:librelink-weeks-card` | Quatre semaines comparées, et journée médiane face à la semaine précédente |
 | Rapport 14 jours | `custom:librelink-report-card` | Profil glycémique, objectifs, HbA1c estimée et détail par jour |
+| Saisie | `custom:librelink-entry-card` | Noter glucides et insuline, convertis avec votre ratio |
+| Ratios | `custom:librelink-ratio-card` | Ratios de glucides par plage horaire, pour chaque patient |
+| Activité | `custom:librelink-activity-card` | Efforts, fréquence cardiaque et effet habituel sur la glycémie |
+| Température | `custom:librelink-temperature-card` | Température inhabituelle et signes associés |
 
 <img src="docs/images/report-fr.png" alt="Carte LibreLink rapport 14 jours" width="780">
 
@@ -47,6 +51,74 @@ show_sensor: true     # facultatif, cartes complète et jour
 La carte compacte accepte aussi `hours` (de 1 à 24, 4 par défaut). Passez le doigt ou la souris sur la courbe, ou utilisez les flèches du clavier, pour lire une valeur. Les cartes suivent votre thème, votre unité et votre langue (anglais, français, allemand). Un thème peut changer les couleurs avec `librelink-very-low-color`, `librelink-low-color`, `librelink-in-range-color`, `librelink-high-color` et `librelink-very-high-color`.
 
 Les captures utilisent des données inventées.
+
+## Glucides, insuline et ratios
+
+<img src="docs/images/intake-fr.png" alt="Carte de saisie" width="300"> <img src="docs/images/ratios-fr.png" alt="Carte des ratios" width="300"> <img src="docs/images/history-fr.png" alt="Onglet Jour avec insuline et glucides" width="300">
+
+1. Ajoutez la carte **LibreLink ratios**, par exemple sur une vue de réglages. Pour chaque patient, créez autant de plages horaires que nécessaire avec la valeur **fixée par l’équipe soignante**. Chaque plage se termine quand la suivante commence : les 24 heures sont toujours couvertes. LibreLink ne propose aucun ratio.
+2. Ajoutez la carte **LibreLink saisie**. L’heure est l’heure actuelle ; modifiez-la si besoin. Une heure plus tardive que maintenant désigne la veille.
+3. Saisissez les glucides ou l’insuline : l’autre valeur est calculée avec le ratio de cette heure. Corrigez-la à la main si vous le souhaitez, la première ne bouge plus. Vous pouvez aussi ne remplir qu’un champ.
+
+> [!WARNING]
+> Il s’agit d’une simple conversion. Elle ne tient compte ni de la glycémie actuelle, ni de l’insuline encore active, et ne recommande pas de dose.
+
+L’insuline lente est enregistrée seule. Les prises apparaissent ensuite sous la courbe des cartes Jour et compacte, et en valeurs par jour dans les cartes Semaines et 14 jours. Elles sont conservées 90 jours.
+
+<a id="health-data"></a>
+## Données santé d’un téléphone (facultatif)
+
+LibreLink peut comparer la glycémie aux données santé que le téléphone du patient envoie à Home Assistant. **Si vous ne connectez rien, les cartes existantes restent exactement comme avant.**
+
+<img src="docs/images/activity-fr.png" alt="Carte activité" width="300"> <img src="docs/images/temperature-fr.png" alt="Carte température" width="300">
+
+**Étape 1. Réunir les données sur le téléphone.** Une montre, un bracelet, un thermomètre ou une application santé doit écrire ses données dans Apple Santé (iPhone) ou Santé Connect (Android). Vérifiez dans cette application que le pouls ou le sommeil attendu y figure bien.
+
+**Étape 2. Activer les capteurs dans l’application Home Assistant**, connectée à ce Home Assistant sur le téléphone **du patient**.
+
+*iPhone*
+
+1. Mettez à jour l’application Home Assistant, puis ouvrez **Paramètres → Application compagnon → Capteurs → Capteurs Apple Santé** (*Apple Health Sensors*).
+2. Activez les capteurs du tableau ci-dessous, et autorisez l’accès quand Apple Santé le demande.
+3. Si un capteur reste indisponible, vérifiez dans iOS **Réglages → Confidentialité et sécurité → Santé → Home Assistant**.
+
+*Android*
+
+1. Sous Android 13 ou plus ancien, installez d’abord **Santé Connect** (*Health Connect*). Il est inclus à partir d’Android 14.
+2. Dans votre application santé (Samsung Health, Fitbit, Garmin, etc.), activez le partage avec Santé Connect.
+3. Dans l’application Home Assistant, ouvrez **Paramètres → Application compagnon → Gérer les capteurs → Capteurs Santé Connect** (*Health Connect sensors*). Activez les capteurs ci-dessous et accordez les autorisations.
+
+| Donnée | Capteur iPhone | Capteur Android | Utilisation |
+| --- | --- | --- | --- |
+| Fréquence cardiaque | Heart Rate | Heart rate | Activité |
+| Calories actives du jour | Active Energy | **Total** active calories burned | Activité, reconnaissance des efforts |
+| Pas du jour | Steps (Apple Santé) | Daily steps | Activité |
+| Minutes d’exercice | Exercise Time | non disponible | Activité, reconnaissance des efforts |
+| Sommeil | Sleep Duration | Sleep duration | Rapport 14 jours |
+| Température corporelle | Body Temperature | Body temperature | Température (thermomètre nécessaire) |
+| Pouls au repos, fréquence respiratoire, variabilité, oxygène | Resting Heart Rate, Respiratory Rate, Heart Rate Variability, Blood Oxygen | Resting heart rate, Respiratory rate, Heart rate variability, Oxygen saturation | Température |
+
+Les noms des capteurs peuvent varier légèrement selon la version et la langue de l’application.
+
+**Étape 3. Associer le téléphone à LibreLink.**
+
+1. Ouvrez **Paramètres → Appareils et services → LibreLink → Configurer**.
+2. Choisissez le patient, puis le téléphone. LibreLink trouve les capteurs.
+3. Vérifiez la liste et validez. Vous pouvez remplacer n’importe lequel, par exemple par un thermomètre connecté.
+
+La collecte est ensuite automatique, et commence par ce que Home Assistant a déjà enregistré (10 jours par défaut). Ajoutez les cartes **LibreLink activité** et **LibreLink température** à votre tableau de bord. Le sommeil rejoint de lui-même le rapport 14 jours.
+
+<img src="docs/images/sleep-fr.png" alt="Rapport 14 jours avec le sommeil" width="780">
+
+**À quelle fréquence ?** Un téléphone Android envoie ses capteurs environ toutes les 15 minutes. Un iPhone les envoie quand Apple Santé reçoit de nouvelles données, mais ne peut pas les lire lorsqu’il est verrouillé : les valeurs peuvent donc arriver plus tard.
+
+**Comment les résultats sont-ils obtenus ?**
+
+- **Efforts.** L’application Home Assistant ne transmet pas les séances de sport. LibreLink reconnaît un effort d’au moins 20 minutes à partir de 4 kcal dépensées par minute, des minutes d’exercice d’Apple Santé, ou d’un pouls supérieur de 45 bpm au pouls de repos. Un ménage énergique peut donc compter. L’effet habituel apparaît après 5 efforts.
+- **Sommeil.** Une nuit compte pour le jour du réveil. La comparaison sur 14 jours demande au moins 3 nuits de moins de 6 h 30 et 3 plus longues. Elle montre un lien, pas une cause.
+- **Valeurs inhabituelles.** Chaque signe est comparé à la médiane de la personne sur 28 jours, après 7 jours de données. D’ici là, la température utilise un repère général de 36,1 à 37,2 °C. La carte ne pose pas de diagnostic.
+
+**Pour arrêter**, rouvrez **Configurer**, laissez le téléphone vide et videz tous les champs. Les données collectées par LibreLink sont effacées.
 
 ## Widgets sur téléphone
 
@@ -114,7 +186,7 @@ Avec **Masquer l’identité des patients**, vous choisissez un pseudonyme par p
 
 Sur une installation existante, les identifiants d’entités peuvent encore contenir le nom. Cochez **Renommer aussi les identifiants d’entités** en reconfigurant : Home Assistant garde leur historique, mais vous devrez mettre à jour vos tableaux de bord et automatisations. Les attributs déjà enregistrés disparaissent lors de la purge de l’enregistreur.
 
-L’e-mail, le mot de passe et l’identifiant interne du patient restent dans le stockage privé de Home Assistant, car la connexion en a besoin. Les mesures et statistiques ne quittent jamais votre installation. Les cartes ne montrent que les patients dont l’utilisateur peut lire l’entité de glycémie. **Télécharger les diagnostics** ne contient ni nom, ni identifiant de connexion, ni mesure : vous pouvez joindre ce fichier à un signalement.
+L’e-mail, le mot de passe et l’identifiant interne du patient restent dans le stockage privé de Home Assistant, car la connexion en a besoin. Les mesures et statistiques ne quittent jamais votre installation. Les cartes ne montrent que les patients dont l’utilisateur peut lire l’entité de glycémie. **Télécharger les diagnostics** ne contient ni nom, ni identifiant de connexion, ni mesure : vous pouvez joindre ce fichier à un signalement. Les prises et les données santé ne quittent pas non plus votre installation. Les données santé sont conservées 42 jours, et seulement pour les capteurs que vous avez choisis.
 
 Pour effacer un patient qui ne partage plus ses mesures, supprimez son appareil. Supprimer le dernier compte LibreLink efface tout l’historique conservé par l’intégration.
 
@@ -143,6 +215,8 @@ LibreLink se présente comme LibreLinkUp **5.0.1**. Si le serveur refuse cette v
 | La synchronisation avance mais la glycémie ne change pas | Comparez **Dernière mesure** et **Mesure ancienne** : LibreLinkUp renvoie peut-être encore une ancienne mesure |
 | Compte bloqué temporairement | Trop de connexions. LibreLink attend le délai demandé par LibreLinkUp, puis réessaie |
 | Carte absente ou « Custom element doesn’t exist » | Redémarrez Home Assistant, puis videz le cache du navigateur ou de l’application |
+| Aucun capteur santé sur ce téléphone | Activez d’abord les capteurs dans l’application Home Assistant, et vérifiez qu’ils ont une valeur dans Home Assistant |
+| Données santé absentes ou en retard | Ouvrez l’application Home Assistant sur le téléphone du patient, déverrouillé. Vérifiez que la montre est synchronisée |
 | Statistiques inconnues | Regardez **Données captées 14 j** : il en faut 70 % |
 
 [Signaler un problème](https://github.com/gillesvs/librelink/issues) · [Contribuer](CONTRIBUTING.md)

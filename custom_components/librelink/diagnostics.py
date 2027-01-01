@@ -13,7 +13,8 @@ async def async_get_config_entry_diagnostics(
 ) -> dict:
     """Describe the state of the account without identifying anyone."""
     coordinator = entry.runtime_data
-    history = hass.data[DOMAIN].history
+    pool = hass.data[DOMAIN]
+    history = pool.history
     patients = []
     for patient_id, patient in (coordinator.data or {}).items():
         reading = patient.measurement
@@ -30,6 +31,13 @@ async def async_get_config_entry_diagnostics(
                 "active_sensors": details.active_sensors if details else None,
                 "logbook_events": len(coordinator.logbooks.get(patient_id, [])),
                 "stored_values": len(history.slots(patient_id)),
+                "intakes": len(pool.journal.intakes(patient_id)),
+                "ratio_ranges": len(
+                    pool.preferences.get(patient_id, {}).get("ratios", [])
+                ),
+                "health_sources": sorted(pool.health.sources(patient_id)),
+                "nights": len(pool.health.nights(patient_id)),
+                "efforts": len(pool.health.efforts(patient_id)),
             }
         )
     return {

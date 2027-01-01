@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import voluptuous as vol
 from homeassistant import config_entries
 from homeassistant.const import CONF_PASSWORD, CONF_UNIT_OF_MEASUREMENT, CONF_USERNAME
+from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers import selector
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -38,6 +39,7 @@ from .const import (
     MIN_READING_AGE,
     MMOL_L,
 )
+from .health import SOURCES, detect_sources
 from .privacy import display_name
 
 _PASSWORD_SCHEMA = selector.TextSelector(
@@ -61,6 +63,12 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
     """Configure a LibreLinkUp account."""
 
     VERSION = 1
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry) -> LibreLinkOptionsFlow:
+        """Connect the health data of each patient's phone."""
+        return LibreLinkOptionsFlow()
 
     def __init__(self) -> None:
         """Prepare the optional pseudonym step."""
@@ -321,3 +329,84 @@ class LibreLinkFlowHandler(config_entries.ConfigFlow, domain=DOMAIN):
             return None, "unknown"
         self._patients = {key: patient.name for key, patient in patients.items()}
         return client.account_id, None
+
+
+class LibreLinkOptionsFlow(config_entries.OptionsFlow):
+    """Choose where a patient's health data comes from."""
+
+    def __init__(self) -> None:
+        """Remember the answers of the first step."""
+        self._patient_id = ""
+        self._found: dict[str, str] = {}
+
+    def _patients(self) -> dict[str, str]:
+        entry = self.config_entry
+        if entry.state is not config_entries.ConfigEntryState.LOADED:
+            return {}
+        return {
+            patient_id: display_name(entry, patient_id, patient.name)
+            for patient_id, patient in (entry.runtime_data.data or {}).items()
+        }
+
+    async def async_step_init(self, user_input: dict | None = None):
+        """Choose the patient, and the phone to search."""
+        patients = self._patients()
+        if not patients:
+            return self.async_abort(reason="no_patients")
+        errors = {}
+        if user_input is not None:
+            self._patient_id = user_input.get("patient", next(iter(patients)))
+            device_id = user_input.get("phone")
+            self._found = detect_sources(self.hass, device_id) if device_id else {}
+            if device_id and not self._found:
+                errors["phone"] = "no_health_sensors"
+            else:
+                return await self.async_step_health()
+        fields: dict = {}
+        if len(patients) > 1:
+            fields[vol.Required("patient", default=next(iter(patients)))] = (
+                selector.SelectSelector(
+                    selector.SelectSelectorConfig(
+                        options=[
+                            selector.SelectOptionDict(value=key, label=name)
+                            for key, name in patients.items()
+                        ]
+                    )
+                )
+            )
+        fields[vol.Optional("phone")] = selector.DeviceSelector(
+            selector.DeviceSelectorConfig(filter={"integration": "mobile_app"})
+        )
+        return self.async_show_form(
+            step_id="init",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(fields), user_input
+            ),
+            description_placeholders={"documentation_url": DOCUMENTATION_URL},
+            errors=errors,
+        )
+
+    async def async_step_health(self, user_input: dict | None = None):
+        """Confirm one sensor per kind of data."""
+        health = self.hass.data[DOMAIN].health
+        if user_input is not None:
+            await health.async_configure(
+                self._patient_id,
+                {key: value for key, value in user_input.items() if value},
+            )
+            return self.async_create_entry(data=dict(self.config_entry.options))
+        return self.async_show_form(
+            step_id="health",
+            data_schema=self.add_suggested_values_to_schema(
+                vol.Schema(
+                    {
+                        vol.Optional(metric): selector.EntitySelector(
+                            selector.EntitySelectorConfig(filter={"domain": "sensor"})
+                        )
+                        for metric in SOURCES
+                    }
+                ),
+                {**health.sources(self._patient_id), **self._found},
+            ),
+            description_placeholders={"patient": self._patients()[self._patient_id]},
+        )

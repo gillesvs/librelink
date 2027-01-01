@@ -63,6 +63,40 @@
       "reconfigure_successful": "LibreLink was reconfigured."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Connect health data",
+        "description": "Optional. Choose the phone that already sends this patient's health data to Home Assistant, and LibreLink finds its sensors. Leave the phone empty to choose sensors yourself. [How to prepare the phone]({documentation_url}/blob/main/README.md#health-data)",
+        "data": {
+          "patient": "Patient",
+          "phone": "Phone with the Home Assistant app"
+        }
+      },
+      "health": {
+        "title": "Health data for {patient}",
+        "description": "Check the sensors found. Clear a field to stop using it. Clearing every field disconnects the health data and erases what was collected.",
+        "data": {
+          "heart_rate": "Heart rate",
+          "active_calories": "Active calories today",
+          "steps": "Steps today",
+          "exercise": "Exercise minutes today (iPhone)",
+          "sleep": "Sleep duration",
+          "temperature": "Body temperature",
+          "resting_heart_rate": "Resting heart rate",
+          "respiratory_rate": "Respiratory rate",
+          "heart_rate_variability": "Heart rate variability",
+          "oxygen_saturation": "Blood oxygen"
+        }
+      }
+    },
+    "error": {
+      "no_health_sensors": "No health sensor on this phone. Turn them on in the Home Assistant app first, then try again."
+    },
+    "abort": {
+      "no_patients": "No patient is available yet. Check that LibreLink is connected."
+    }
+  },
   "exceptions": {
     "duplicate_account": {
       "message": "This LibreLinkUp account is already configured."

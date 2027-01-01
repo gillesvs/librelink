@@ -62,6 +62,40 @@
       "reconfigure_successful": "LibreLink a été reconfiguré."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Associer les données santé",
+        "description": "Facultatif. Choisissez le téléphone qui envoie déjà les données santé de ce patient à Home Assistant : LibreLink trouve ses capteurs. Laissez le téléphone vide pour choisir les capteurs vous-même. [Préparer le téléphone]({documentation_url}/blob/main/README.fr.md#health-data)",
+        "data": {
+          "patient": "Patient",
+          "phone": "Téléphone avec l’application Home Assistant"
+        }
+      },
+      "health": {
+        "title": "Données santé de {patient}",
+        "description": "Vérifiez les capteurs trouvés. Videz un champ pour ne plus l’utiliser. Vider tous les champs déconnecte les données santé et efface ce qui a été collecté.",
+        "data": {
+          "heart_rate": "Fréquence cardiaque",
+          "active_calories": "Calories actives du jour",
+          "steps": "Pas du jour",
+          "exercise": "Minutes d’exercice du jour (iPhone)",
+          "sleep": "Durée du sommeil",
+          "temperature": "Température corporelle",
+          "resting_heart_rate": "Fréquence cardiaque au repos",
+          "respiratory_rate": "Fréquence respiratoire",
+          "heart_rate_variability": "Variabilité de la fréquence cardiaque",
+          "oxygen_saturation": "Oxygène dans le sang"
+        }
+      }
+    },
+    "error": {
+      "no_health_sensors": "Aucun capteur santé sur ce téléphone. Activez-les d’abord dans l’application Home Assistant, puis réessayez."
+    },
+    "abort": {
+      "no_patients": "Aucun patient n’est encore disponible. Vérifiez que LibreLink est connecté."
+    }
+  },
   "exceptions": {
     "duplicate_account": {
       "message": "Ce compte LibreLinkUp est déjà configuré."
