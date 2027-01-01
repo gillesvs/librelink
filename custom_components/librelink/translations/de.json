@@ -63,6 +63,40 @@
       "reconfigure_successful": "LibreLink wurde neu konfiguriert."
     }
   },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Gesundheitsdaten verbinden",
+        "description": "Optional. Wählen Sie das Telefon, das die Gesundheitsdaten dieses Patienten bereits an Home Assistant sendet. LibreLink findet dessen Sensoren. Lassen Sie das Telefon leer, um die Sensoren selbst zu wählen. [Telefon vorbereiten]({documentation_url}/blob/main/README.de.md#health-data)",
+        "data": {
+          "patient": "Patient",
+          "phone": "Telefon mit der Home-Assistant-App"
+        }
+      },
+      "health": {
+        "title": "Gesundheitsdaten von {patient}",
+        "description": "Prüfen Sie die gefundenen Sensoren. Leeren Sie ein Feld, um es nicht mehr zu verwenden. Wenn alle Felder leer sind, wird die Verbindung getrennt und das Gesammelte gelöscht.",
+        "data": {
+          "heart_rate": "Herzfrequenz",
+          "active_calories": "Aktive Kalorien heute",
+          "steps": "Schritte heute",
+          "exercise": "Trainingsminuten heute (iPhone)",
+          "sleep": "Schlafdauer",
+          "temperature": "Körpertemperatur",
+          "resting_heart_rate": "Ruheherzfrequenz",
+          "respiratory_rate": "Atemfrequenz",
+          "heart_rate_variability": "Herzfrequenzvariabilität",
+          "oxygen_saturation": "Blutsauerstoff"
+        }
+      }
+    },
+    "error": {
+      "no_health_sensors": "Kein Gesundheitssensor auf diesem Telefon. Aktivieren Sie die Sensoren zuerst in der Home-Assistant-App und versuchen Sie es erneut."
+    },
+    "abort": {
+      "no_patients": "Noch kein Patient verfügbar. Prüfen Sie, ob LibreLink verbunden ist."
+    }
+  },
   "exceptions": {
     "duplicate_account": {
       "message": "Dieses LibreLinkUp-Konto ist bereits konfiguriert."

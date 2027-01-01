@@ -476,6 +476,223 @@ class LibreLinkTests(unittest.IsolatedAsyncioTestCase):
             await hass.async_block_till_done()
             self.assertFalse(history_store.slots("id-john"))
 
+    async def test_intakes_ratios_and_health_data(self):
+        port = unused_port()
+        hass = await self._open_home_assistant(
+            {
+                "http": {"server_host": "127.0.0.1", "server_port": port},
+                "recorder": {"commit_interval": 0},
+            }
+        )
+        await hass.async_start()
+        entities = entity_registry.async_get(hass)
+        now = utcnow()
+        self.connections = [
+            {
+                "patientId": patient_id,
+                "firstName": name,
+                "glucoseMeasurement": {
+                    "ValueInMgPerDl": 126,
+                    "TrendArrow": 3,
+                    "FactoryTimestamp": now.isoformat(),
+                },
+            }
+            for patient_id, name in (("id-jane", "Jane"), ("id-john", "John"))
+        ]
+        with patch.dict(BASE_URL_LIST, {"Global": self.base_url}):
+            form = await hass.config_entries.flow.async_init(
+                DOMAIN, context={"source": config_entries.SOURCE_USER}
+            )
+            entry = (
+                await hass.config_entries.flow.async_configure(
+                    form["flow_id"], SETUP_DATA
+                )
+            )["result"]
+            await hass.async_block_till_done()
+        jane, john = (
+            entities.async_get_entity_id("sensor", DOMAIN, f"{key}_value")
+            for key in ("id-jane", "id-john")
+        )
+
+        async def connect(group):
+            user = await hass.auth.async_create_user(group, group_ids=[group])
+            refresh = await hass.auth.async_create_refresh_token(
+                user, client_id="http://localhost/"
+            )
+            socket = await self.session.ws_connect(
+                f"http://127.0.0.1:{port}/api/websocket"
+            )
+            self.addAsyncCleanup(socket.close)
+            await socket.receive_json()
+            await socket.send_json(
+                {
+                    "type": "auth",
+                    "access_token": hass.auth.async_create_access_token(refresh),
+                }
+            )
+            self.assertEqual((await socket.receive_json())["type"], "auth_ok")
+            number = 0
+
+            async def call(command, entity=jane, **data):
+                nonlocal number
+                number += 1
+                await socket.send_json(
+                    {
+                        "id": number,
+                        "type": f"librelink/{command}",
+                        "entity_id": entity,
+                        **data,
+                    }
+                )
+                answer = await socket.receive_json()
+                return answer["result"] if answer["success"] else answer["error"]
+
+            return call
+
+        call = await connect("system-users")
+        reader = await connect("system-read-only")
+
+        # Nothing chosen and nothing entered: the cards receive what 1.6 sent.
+        plain = await call("report")
+        self.assertNotIn("intakes", plain)
+        self.assertNotIn("sleep", plain)
+        self.assertEqual(await call("health"), {"connected": False})
+
+        ranges = [{"start": 660, "grams": 10}, {"start": 360, "grams": 8.5}]
+        self.assertIsNone(await call("ratios/save", ranges=ranges, step=0.5))
+        for broken in (
+            [{"start": 1440, "grams": 10}],
+            [{"start": 0, "grams": 0}],
+            [*ranges, {"start": 360, "grams": 9}],
+        ):
+            error = await call("ratios/save", ranges=broken, step=0.5)
+            self.assertEqual(error["code"], "invalid_format")
+        journal = await call("journal")
+        self.assertEqual([item["start"] for item in journal["ratios"]], [360, 660])
+        self.assertEqual(
+            [item["name"] for item in journal["patients"]], ["Jane", "John"]
+        )
+        self.assertEqual((await call("journal", john))["ratios"], [])
+
+        meal = await call("journal/add", kind="rapid", carbs=60, insulin=7.5)
+        for broken in (
+            {"kind": "rapid"},
+            {"kind": "rapid", "insulin": -1},
+            {"kind": "rapid", "insulin": 1000},
+            {"kind": "basal", "insulin": 18, "carbs": 10},
+            {"kind": "rapid", "carbs": 10, "time": "25:00"},
+        ):
+            with self.subTest(broken=broken):
+                self.assertEqual(
+                    (await call("journal/add", **broken))["code"], "invalid_format"
+                )
+        report = await call("report")
+        self.assertEqual(report["intakes"]["last_24h"]["rapid"], 7.5)
+        self.assertEqual(report["intakes"]["events"], [meal])
+        self.assertNotIn("intakes", await call("report", john))
+
+        # A read-only user sees the intakes and cannot change anything.
+        self.assertFalse((await reader("journal"))["can_edit"])
+        for command, data in (
+            ("journal/add", {"kind": "rapid", "carbs": 10}),
+            ("journal/delete", {"intake_id": meal["id"]}),
+            ("ratios/save", {"ranges": [], "step": 1}),
+        ):
+            self.assertEqual((await reader(command, **data))["code"], "unauthorized")
+
+        # The phone's sensors are recognised whatever their names are.
+        phone = device_registry.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("mobile_app", "phone")}
+        )
+        sensors = {}
+        for key, name in (
+            ("health_connect_heart_rate", "pouls"),
+            ("health_connect_resting_heart_rate", "repos"),
+            ("health_connect_sleep_duration", "nuit"),
+            ("health_connect_body_temperature", "temp"),
+            ("battery_level", "batterie"),
+        ):
+            sensors[key] = entities.async_get_or_create(
+                "sensor",
+                "mobile_app",
+                f"webhook_{key}",
+                suggested_object_id=name,
+                device_id=phone.id,
+            ).entity_id
+        night = (now - timedelta(days=2)).isoformat()
+        nuit, temp = (
+            sensors[f"health_connect_{key}"]
+            for key in ("sleep_duration", "body_temperature")
+        )
+        hass.states.async_set(
+            nuit, "405", {"unit_of_measurement": "min", "endTime": night}
+        )
+        await hass.async_block_till_done()
+        await asyncio.wait_for(get_instance(hass).async_block_till_done(), timeout=10)
+        hass.states.async_set(nuit, "unavailable")
+
+        async def configure(first, second=None):
+            form = await hass.config_entries.options.async_init(entry.entry_id)
+            result = await hass.config_entries.options.async_configure(
+                form["flow_id"], {"patient": "id-jane", **first}
+            )
+            if second is None:
+                return result
+            return await hass.config_entries.options.async_configure(
+                result["flow_id"], second
+            )
+
+        empty = device_registry.async_get(hass).async_get_or_create(
+            config_entry_id=entry.entry_id, identifiers={("mobile_app", "empty")}
+        )
+        self.assertEqual(
+            (await configure({"phone": empty.id}))["errors"],
+            {"phone": "no_health_sensors"},
+        )
+        form = await configure({"phone": phone.id})
+        found = {
+            key.schema: key.description["suggested_value"]
+            for key in form["data_schema"].schema
+            if key.description
+        }
+        self.assertEqual(
+            set(found), {"heart_rate", "resting_heart_rate", "sleep", "temperature"}
+        )
+        result = await hass.config_entries.options.async_configure(
+            form["flow_id"], found
+        )
+        self.assertEqual(result["type"], FlowResultType.CREATE_ENTRY)
+
+        # The recorded night is used, then live values, even after a rename.
+        self.assertIn(405, (await call("report"))["sleep"])
+        entities.async_update_entity(temp, new_entity_id="sensor.thermometer")
+        await hass.async_block_till_done()
+        hass.states.async_set(
+            "sensor.thermometer", "101.3", {"unit_of_measurement": "°F"}
+        )
+        await hass.async_block_till_done()
+        data = await call("health")
+        self.assertTrue(data["connected"])
+        self.assertEqual(data["signs"]["temperature"]["now"], 38.5)
+        self.assertEqual(len(data["glucose"]), 288)
+        self.assertEqual(await call("health", john), {"connected": False})
+        diagnostics = str(await async_get_config_entry_diagnostics(hass, entry))
+        for secret in ("Jane", "thermometer", "38.5", "405"):
+            self.assertNotIn(secret, diagnostics)
+
+        # Clearing every source disconnects the phone and erases its data.
+        await configure({}, {})
+        self.assertEqual(await call("health"), {"connected": False})
+        self.assertNotIn("sleep", await call("report"))
+        self.assertIsNone(await call("journal/delete", intake_id=meal["id"]))
+        self.assertEqual(
+            (await call("journal/delete", intake_id=meal["id"]))["code"], "not_found"
+        )
+        self.assertEqual(
+            {**await call("report"), "end": 0, "reading": 0},
+            {**plain, "end": 0, "reading": 0},
+        )
+
     async def test_regional_redirect(self):
         async def redirect(_request):
             return web.json_response(

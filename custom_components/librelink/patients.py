@@ -8,7 +8,9 @@ from homeassistant.helpers.storage import Store
 
 from .const import DOMAIN
 from .coordinator import LibreLinkDataUpdateCoordinator
+from .health import HealthHistory
 from .history import GlucoseHistory
+from .journal import Journal
 
 
 class PatientPool:
@@ -19,6 +21,8 @@ class PatientPool:
         self._store = Store(hass, 1, f"{DOMAIN}.lifetimes")
         self.preferences = {}
         self.history = GlucoseHistory(hass)
+        self.journal = Journal(hass)
+        self.health = HealthHistory(hass)
         self._sources: dict[str, str] = {}
         self._coordinators: dict[str, LibreLinkDataUpdateCoordinator] = {}
         self._owners: dict[str, str] = {}
@@ -29,18 +33,24 @@ class PatientPool:
         """Restore lifetime choices across restarts and account handovers."""
         self.preferences = await self._store.async_load() or {}
         await self.history.async_load()
+        await self.journal.async_load()
+        await self.health.async_load()
 
     async def async_forget(self, patient_id: str) -> None:
         """Erase the settings and history of a patient removed by the user."""
         self.preferences.pop(patient_id, None)
         await self._store.async_save(self.preferences)
         await self.history.async_forget(patient_id)
+        await self.journal.async_forget(patient_id)
+        await self.health.async_forget(patient_id)
 
     async def async_clear(self) -> None:
         """Erase all stored data after the last account has been removed."""
         self.preferences.clear()
         await self._store.async_remove()
         await self.history.async_clear()
+        await self.journal.async_clear()
+        await self.health.async_clear()
 
     @callback
     def async_set_preference(self, patient_id, key, value):
